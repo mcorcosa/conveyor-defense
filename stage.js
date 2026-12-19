@@ -119,9 +119,9 @@ function landscape(scene) {
   for (let i = 0; i < 72; i++) {
     const a = i * TAU / 72
     origin(Math.sin(a) * radius, 0, Math.cos(a) * radius, a)
-    put(0x2a3241, 0, .11, 0, .51, .22, 1.89)
+    put(0x69766f, 0, .155, 0, .51, .31, 1.89)
     for (const edge of [-.89, .89]) {
-      put(i % 3 === 0 ? 0x768799 : 0x4a6179, 0, .21, edge, .5, .22, .15)
+      put(0x79867b, 0, .32, edge, .5, .075, .12)
     }
   }
   // Repeat the squad's white trim and blue armor across the fort.
@@ -343,23 +343,45 @@ export function createStage(canvas) {
       const over = i === drag?.to
       const canMerge = active !== unit && match(active, unit)
       const open = !unit && placing
-      const edge = canMerge ? 0x93ff58 : over ? 0xffe450 : unit && unit === selectedUnit ? 0xffe450 : open ? 0x73ffe6 : unit ? teamWhite : 0x8293a4
-      put(edge, 0, .246, 0, 1.91, .15, 1.51)
-      const surface = canMerge ? 0x22b350 : over ? 0xb47c00 : open ? 0x008583 : unit ? teamBlue : 0x445268
-      put(surface, 0, .321, 0, 1.67, .07, 1.27)
+      const selected = unit && unit === selectedUnit
+      // Mark interaction targets at their corners so the floor beneath the warrior stays neutral.
+      if (over || canMerge || selected) {
+        const cue = canMerge ? (over ? 0xe6ff80 : 0xaaff66) : over ? 0xffdb55 : 0xffed90
+        const length = over ? .56 : .29
+        const width = over ? .16 : .10
+        const halfX = over ? 1.19 : .88
+        const halfZ = over ? 1.02 : .68
+        if (over) origin(pos.x, 0, pos.z)
+        for (const x of [-1, 1]) {
+          for (const z of [-1, 1]) {
+            put(cue, x * (halfX - length / 2), .37, z * halfZ, length, .045, width)
+            put(cue, x * (halfX - width / 2), .37, z * (halfZ - length / 2), width, .045, length)
+          }
+        }
+      }
       if (!unit) {
-        const size = open ? .8 + Math.sin(time * 5) * .1 : .65
-        const plus = open || over ? 0xffffff : 0xd9e8fc
-        put(plus, 0, .365, 0, size, .028, .16)
-        put(plus, 0, .365, 0, .16, .028, size)
+        const size = open ? .82 + Math.sin(time * 5) * .12 : .52
+        const plus = over ? 0xffed90 : open ? 0xcafff3 : 0x8e9b90
+        const width = open || over ? .16 : .10
+        put(plus, 0, .35, 0, size, .028, width)
+        put(plus, 0, .35, 0, width, .028, size)
       } else {
         const jump = Math.sin(Math.PI * (leaps.get(unit) || 0) / .52) * .81
         warrior(moving, unit, pos, time, drag?.from === i ? .45 : jump)
+        if (selected) {
+          // A camera-facing arrow stays visible above the warrior during inspection.
+          origin(pos.x, 3.32 + unit.level * .26, pos.z - .1)
+          for (const side of [-1, 1]) {
+            const tilt = side * .65
+            put(0x513b16, side * .17, 0, 0, .48, .26, .12, tilt, -phi)
+            put(0xffe064, side * .17, .03, .04, .40, .15, .12, tilt, -phi)
+          }
+        }
       }
       const a = pos.angle + Math.PI / 12
       origin(radius * Math.cos(a), .32, radius * Math.sin(a), Math.PI / 2 - a)
       for (const sign of [-1, 1]) {
-        put(0xffce26, 0, .04, sign * .235, .10, .08, .55, 0, 0, sign * game.direction * .48)
+        put(0x929e8f, 0, .035, sign * .19, .075, .035, .44, 0, 0, sign * game.direction * .48)
       }
     })
     for (const foe of game.enemies) monster(moving, foe, time)
