@@ -14,13 +14,13 @@ function harness() {
   function node() {
     const classes = new Set()
     return {
-      hidden: false, children: [], dataset: {}, clientWidth: 390,
+      hidden: false, children: [], dataset: {}, clientWidth: 390, clientHeight: 844,
       style: { setProperty() {} }, classList: {
         toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name) },
         add(name) { classes.add(name) }, remove(name) { classes.delete(name) }, contains(name) { return classes.has(name) }
       },
       setAttribute() {}, append(...children) { this.children.push(...children) },
-      after() {}, remove() {}, getBoundingClientRect() { return { top: 620, bottom: 60 } },
+      after() {}, remove() {}, getBoundingClientRect() { return { top: 620, bottom: 60, left: 100, right: 180, width: 80, height: 80 } },
       get firstElementChild() { return this.children[0] ??= node() },
       get lastElementChild() { return this.children[1] ??= node() }
     }
@@ -154,4 +154,54 @@ test('damage display rounds without losing internal precision and displaces coin
   run('updateHits()')
   assert.equal(run('hits.get(b).numbers.style.transform'), lane)
   assert.equal(run('damageLabel(8.29)'), '8.3')
+})
+
+test('tutorial hand follows actual prep actions and adapts to skipped or alternate gestures', () => {
+  const { run, el } = harness()
+  const step = () => run('tutorialStep()?.kind')
+  assert.equal(step(), 'offer')
+  assert.match(el('hint').textContent, /first warrior/)
+  run('selectOffer(0); refresh()')
+  assert.equal(step(), 'slot')
+  assert.equal(run('tutorialStep().target'), 0)
+  run('purchase(0, 0); refresh()')
+  assert.equal(step(), 'offer')
+  run('selectOffer(0); refresh()')
+  assert.equal(run('tutorialStep().target'), 3)
+  run('purchase(0, 3); refresh()')
+  assert.equal(step(), 'merge')
+  run('updateTutorial(guideSince + 900); hint()')
+  assert.equal(el('tutorial-hand').dataset.action, 'drag')
+  assert.match(el('hint').textContent, /matching Shooter/)
+  run('activePointers.add(1); updateTutorial()')
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('activePointers.clear(); updateTutorial()')
+  assert.equal(el('tutorial-hand').hidden, false)
+  run('move(game, 0, 3); refresh()')
+  assert.equal(step(), 'start')
+  assert.equal(el('tutorial-hand').dataset.side, 'above')
+  el('world').clientWidth = 844
+  el('world').clientHeight = 390
+  el('start').getBoundingClientRect = () => ({ top: 300, right: 600, width: 80, height: 60 })
+  run('resize()')
+  assert.equal(el('tutorial-hand').style.transform, 'translate3d(596px, 330px, 0)')
+  assert.equal(el('tutorial-hand').dataset.side, 'right')
+  run('selectOffer(0); refresh()')
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('clearSelection(); refresh()')
+  el('start').onclick()
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('game.phase = "prep"; game.loadout.push(2); game.offers.push(2); refresh()')
+  assert.equal(step(), 'offer')
+  run('selectOffer(1); refresh()')
+  assert.equal(step(), 'slot')
+  const iceTarget = run('tutorialStep().target')
+  run(`purchase(1, ${iceTarget}); refresh()`)
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('beginAttempt({base: 1}); purchase(0, 0); purchase(0, 0); refresh()')
+  assert.equal(step(), 'start') // direct shop merge skips the drag lesson
+  run('selectedUnit = game.slots[0]; refresh()')
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('beginAttempt({base: 2, loadout: [0,2,1]})')
+  assert.equal(el('tutorial-hand').hidden, true)
 })

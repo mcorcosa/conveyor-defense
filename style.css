@@ -197,6 +197,21 @@ button:disabled { filter: saturate(.35) brightness(.77); cursor: default }
 #arrow { font: bold 3.45rem/.83 Arial; height: 2.8rem }
 #ghost { position: fixed; transform: translate(-50%,-88%); width: 6.2rem; height: 5.6rem; filter: drop-shadow(0 .33rem .24rem #13233baa) }
 #ghost canvas { width: 100% }
+#tutorial-hand {
+  --hand-size: clamp(48px, 12vw, 72px);
+  position: fixed; left: 0; top: 0; width: 0; height: 0;
+  pointer-events: none; z-index: 4;
+}
+.guide-art { position: absolute; left: 0; top: 0; transform-origin: 0 0; filter: drop-shadow(0 3px 2px #17273f80) }
+.guide-art svg { width: var(--hand-size); height: var(--hand-size); display: block; transform: translate(-17%, -5%); transform-origin: 17% 5% }
+#tutorial-hand[data-side="above"] .guide-art { transform: rotate(180deg) }
+#tutorial-hand[data-side="right"] .guide-art { transform: rotate(-90deg) }
+.guide-ripple { position: absolute; width: 22px; height: 22px; margin: -11px; border: 3px solid #fff9a8; border-radius: 50%; box-shadow: 0 0 0 1px #17273f; animation: guidePulse 1s ease-out infinite }
+#tutorial-hand[data-action="press"] .guide-art svg { scale: .9 }
+#tutorial-hand[data-action="drag"] .guide-ripple { animation: none; opacity: .8; scale: .7 }
+@keyframes guidePulse { 0% { transform: scale(.65); opacity: 1 } 100% { transform: scale(1.7); opacity: 0 } }
+@media (max-height: 540px) and (orientation: landscape) { #tutorial-hand { --hand-size: clamp(42px, 12dvh, 60px) } }
+@media (prefers-reduced-motion: reduce) { .guide-ripple { animation: none; transform: none } }
 .label { position: absolute; transform: translate(-50%,-50%); text-shadow: 0 .12em #222; font: 900 1.2rem Arial; color: #ffdf38; -webkit-text-stroke: .04em #17273f }
 .label.level {
   z-index: 1;

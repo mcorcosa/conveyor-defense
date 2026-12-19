@@ -149,8 +149,102 @@ function tutorialOffer() {
   if (game.base !== 1) return -1
   if (!game.slots.some(Boolean)) return game.offers.indexOf(0)
   if (game.wave >= 1 && !game.slots.some(unit => unit?.type === 2)) return game.offers.indexOf(2)
-  if (!game.merges && game.slots.some(unit => unit?.type === 0 && unit.level === 1)) return game.offers.indexOf(0)
+  if (!game.merges && game.slots.filter(unit => unit?.type === 0 && unit.level === 1).length === 1) return game.offers.indexOf(0)
   return -1
+}
+const guideHand = el('tutorial-hand')
+const activePointers = new Set()
+const guideMotionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+let guideControls = []
+let guideStart
+let guideHeight = 0
+let guideKey = ''
+let guideSince = 0
+let guideText = ''
+function guideSlot(card, preferred) {
+  const slots = game.slots
+  for (let offset = 0; offset < slots.length; offset++) {
+    const index = (preferred + offset) % slots.length
+    if (!slots[index] && canPlaceOffer(card, index)) return index
+  }
+  return -1
+}
+function tutorialStep() {
+  if (game.base !== 1 || game.phase !== 'prep' || paused || campaign.active() || selectedUnit || drag || activePointers.size || document.hidden) return null
+  const { slots, offers } = game
+  if (game.wave === 1) {
+    if (slots.some(unit => unit?.type === 2)) return null
+    const ice = offers.indexOf(2)
+    if (ice < 0 || !canPurchase(ice)) return null
+    if (selectedCard >= 0) {
+      const target = selectedCard === ice ? guideSlot(ice, 0) : -1
+      return target >= 0 ? { kind: 'slot', target, text: 'Tap a glowing + to place Ice.' } : null
+    }
+    return { kind: 'offer', card: ice, text: 'Ice unlocked! Tap Ice.' }
+  }
+  if (game.wave !== 0) return null
+  const first = slots.findIndex(Boolean)
+  const shooter = offers.indexOf(0)
+  const canRecruit = shooter >= 0 && canPurchase(shooter)
+  if (selectedCard >= 0) {
+    if (game.merges || slots.filter(unit => unit?.type === 0).length >= 2) return null
+    const target = canRecruit && selectedCard === shooter ? guideSlot(shooter, first < 0 ? 0 : (first + 3) % slots.length) : -1
+    return target >= 0 ? { kind: 'slot', target, text: first < 0 ? 'Tap a glowing + to place Shooter.' : 'Tap another glowing + to recruit a second Shooter.' } : null
+  }
+  if (first < 0) return canRecruit ? { kind: 'offer', card: shooter, text: 'Tap Shooter to recruit your first warrior.' } : null
+  if (!game.merges) {
+    const from = slots.findIndex(unit => unit?.type === 0 && slots.some(other => other !== unit && match(unit, other)))
+    if (from >= 0) {
+      const target = slots.findIndex((unit, i) => i !== from && match(slots[from], unit))
+      return { kind: 'merge', from, target }
+    }
+    if (canRecruit && guideSlot(shooter, (first + 3) % slots.length) >= 0) return { kind: 'offer', card: shooter, text: 'Tap Shooter again to recruit a second warrior.' }
+  }
+  return hasAttacker() ? { kind: 'start', text: 'Tap Start wave to defend your base!' } : null
+}
+function updateTutorial(now = performance.now()) {
+  const step = tutorialStep()
+  if (!step) {
+    if (!guideHand.hidden) guideHand.hidden = true
+    guideText = guideKey = ''
+    return
+  }
+  const key = `${step.kind}/${step.card}/${step.from}/${step.target}`
+  if (key !== guideKey) {
+    guideKey = key
+    guideSince = now
+  }
+  let point, action = 'tap', text = step.text
+  if (step.kind === 'offer') point = guideControls[step.card]
+  else if (step.kind === 'start') point = guideStart
+  else if (step.kind === 'slot') {
+    const pos = slotPosition(game, step.target)
+    point = stage.project(pos.x, .3, pos.z)
+  } else {
+    const reduceGuideMotion = guideMotionPreference?.matches ?? false
+    const from = slotPosition(game, step.from)
+    const to = slotPosition(game, step.target)
+    const start = stage.project(from.x, 1.22, from.z)
+    const end = stage.project(to.x, 1.22, to.z)
+    const elapsed = (now - guideSince) % 2600
+    const progress = reduceGuideMotion ? 0 : Math.max(0, Math.min(1, (elapsed - 520) / 980))
+    point = { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress }
+    action = reduceGuideMotion ? 'press' : elapsed < 520 ? 'press' : elapsed < 1500 ? 'drag' : 'release'
+    text = reduceGuideMotion ? 'Drag one Shooter to its match to merge.' : action === 'press' ? 'Hold one Shooter.' : action === 'drag' ? 'Drag onto the matching Shooter.' : 'Release to merge!'
+  }
+  guideText = text
+  if (!point) { guideHand.hidden = true; return }
+  const above = step.kind === 'start' || point.x > hitWidth - 68 || point.y > hitBottom - 64
+  const rightward = (step.kind === 'offer' && point.x <= hitWidth - 68) || (step.kind === 'start' && guideStart.away)
+  const side = rightward
+    ? point.y > guideHeight - 76 ? 'right' : 'below'
+    : above ? 'above' : 'below'
+  if (guideHand.dataset.side !== side) guideHand.dataset.side = side
+  if (guideHand.dataset.action !== action) guideHand.dataset.action = action
+  if (guideHand.dataset.step !== step.kind) guideHand.dataset.step = step.kind
+  const transform = `translate3d(${Math.round(point.x)}px, ${Math.round(point.y)}px, 0)`
+  if (guideHand.style.transform !== transform) guideHand.style.transform = transform
+  if (guideHand.hidden) guideHand.hidden = false
 }
 function hint() {
   if (performance.now() < messageUntil) return
@@ -159,6 +253,8 @@ function hint() {
   if (drag?.moving) {
     text = drag.card >= 0 ? offerHint(drag.card, true) : 'Drop to move or swap'
     if (drag.from >= 0 && match(game.slots[drag.from], game.slots[drag.to])) text = 'Release to merge!'
+  } else if (guideText) {
+    text = guideText
   } else if (selectedCard >= 0) {
     text = offerHint(selectedCard, false)
   } else if (!game.slots.some(Boolean)) {
@@ -244,12 +340,13 @@ function refresh() {
   const inCampaign = campaign.active()
   el('overlay').hidden = inCampaign || ready() && !paused
   el('controls').inert = el('hud').inert = inCampaign || !el('overlay').hidden
-  hint()
   const key = `${game.base}/${game.phase}/${game.wave}/${el('intel').hidden}/${repair.hidden}`
   if (layoutKey !== key) {
     layoutKey = key
     layoutStage()
   }
+  updateTutorial()
+  hint()
 }
 function place(label, pos, height) {
   const point = stage.project(pos.x, height, pos.z)
@@ -488,10 +585,16 @@ function release(e) {
   refresh()
 }
 document.addEventListener('pointerdown', grab)
+document.addEventListener('pointerdown', e => {
+  activePointers.add(e.pointerId)
+  updateTutorial()
+})
 document.addEventListener('pointermove', dragging)
 document.addEventListener('pointerup', release)
+document.addEventListener('pointerup', e => activePointers.delete(e.pointerId))
 for (const event of ['pointercancel','lostpointercapture']) {
   document.addEventListener(event, e => {
+    activePointers.delete(e.pointerId)
     if (drag?.id === e.pointerId) endDrag()
   })
 }
@@ -550,6 +653,7 @@ function resetPresentation() {
   document.querySelectorAll('.pop').forEach(label => label.remove())
   el('damage').classList.remove('hit')
   messageUntil = 0
+  guideKey = guideText = ''
   layoutKey = ''
   refresh()
 }
@@ -581,14 +685,25 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') pause()
 })
 document.addEventListener('visibilitychange', () => {
+  activePointers.clear()
   endDrag()
   if (document.hidden && !paused && game.phase === 'battle') pause()
 })
 function layoutStage() {
   hitWidth = world.clientWidth
+  guideHeight = world.clientHeight
   const top = el('status-row').getBoundingClientRect().bottom + 8
   hitTop = top
   hitBottom = el('controls').getBoundingClientRect().top - 6
+  const controlPoint = node => {
+    const rect = node.getBoundingClientRect()
+    return { x: rect.right - 4, y: rect.top + rect.height * .5 }
+  }
+  guideControls = cards.map(controlPoint)
+  const startRect = el('start').getBoundingClientRect()
+  guideStart = hitWidth > guideHeight && startRect.right + 68 < hitWidth
+    ? { x: startRect.right - 4, y: startRect.top + startRect.height * .5, away: true }
+    : { x: startRect.right - Math.min(12, startRect.width * .25), y: startRect.top + 10, away: false }
   stage.resize(top, hitBottom)
   const panel = el('inspection')
   panel.style.setProperty('--inspect-top', hitTop + 3 + 'px')
@@ -615,7 +730,9 @@ function layoutStage() {
 }
 function resize() {
   endDrag()
+  activePointers.clear()
   layoutStage()
+  updateTutorial()
 }
 window.addEventListener('resize', resize)
 campaign.boot()
@@ -651,10 +768,11 @@ function frame(now) {
     if (selectedUnit || selectedCard >= 0) refreshInspection()
   }
   if (drag?.moving) drag.to = stage.slotAt(game, drag.x, drag.y)
-  hint()
   const card = drag?.moving ? drag.card : selectedCard
   const offer = card >= 0 && canPurchase(card) ? { type: game.offers[card], level: 1 } : null
   stage.draw(game, time, dt, drag?.moving ? drag : null, offer, selectedUnit)
+  updateTutorial(now)
+  hint()
   updateHits()
   badges.forEach((badge, i) => {
     const unit = game.slots[i]
