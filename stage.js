@@ -15,6 +15,9 @@ const flash = new THREE.MeshBasicMaterial({ transparent: true, opacity: .57, dep
 const teamBlue = 0x1265ef
 const teamNavy = 0x092e85
 const teamWhite = 0xf2fbff
+const skinTones = [0xffb467, 0xd98955, 0xffcd93, 0xbd7148, 0xefa56d, 0x934c30, 0xffd4a2, 0xb96b45]
+const hairTones = [0x733125, 0x3e234d, 0x1d3e60, 0x412d3a, 0x62403c, 0x382935, 0x633f32, 0x472e36]
+const hostileColors = { grunt: 0xf31323, runner: 0xff7426, brute: 0xb51d3a, shield: 0xcc484e, splitter: 0xbc393c, healer: 0xc24665, boss: 0xb40026 }
 const pivot = new THREE.Object3D()
 const local = new THREE.Object3D()
 const matrix = new THREE.Matrix4()
@@ -62,105 +65,209 @@ function batch(scene, limits, dynamic = false) {
   return { origin, put, flush, clear }
 }
 
-function landscape(scene) {
-  const { put, origin, flush } = batch(scene, { box: 2400, disk: 500, crown: 800, rock: 400 })
-  let seed = 124
+const themes = [
+  { ground: 0x6ab670, clearing: 0x92c66b, center: 0xa2cf71, patch: [0x99c769, 0xafd77c, 0x89c062], rock: 0x72828c, sun: 0xffefd7, sky: 0xfffaff, shade: 0xb9ccf9, fort: 0xc3ddf2, trim: 0x824c2e },
+  { ground: 0x8c8576, clearing: 0xa9a08c, center: 0xb8ae96, patch: [0xb7af97, 0x9b9587, 0xc3b49a], rock: 0x6c7079, sun: 0xffe6be, sky: 0xffefdd, shade: 0xb5b9c9, fort: 0xc6c7d2, trim: 0x907648 },
+  { ground: 0x88afba, clearing: 0xc0d5d9, center: 0xcddfdf, patch: [0xdce9e8, 0xaac7cf, 0xb4cfd3], rock: 0x6a9da9, sun: 0xe7f7ff, sky: 0xffffff, shade: 0x92adda, fort: 0xe4f2f5, trim: 0x799bae },
+  { ground: 0x576d59, clearing: 0x829779, center: 0x99ab88, patch: [0x879374, 0x71866c, 0xa2ae8b], rock: 0x51736c, sun: 0xe7f0c2, sky: 0xe4f2dc, shade: 0x99b0c7, fort: 0xc0d7d2, trim: 0x746150 },
+  { ground: 0x606d7a, clearing: 0x86929e, center: 0x9da6ac, patch: [0x919ba4, 0x778490, 0xa6b0b6], rock: 0x444c64, sun: 0xe4eaff, sky: 0xdce9ff, shade: 0x8da1bf, fort: 0xc3d0de, trim: 0x737f92 },
+  { ground: 0xb99c6b, clearing: 0xd2bd90, center: 0xe0cea4, patch: [0xcfbb90, 0xe9d5a5, 0xc5ac80], rock: 0x9a775e, sun: 0xffdaae, sky: 0xffeac7, shade: 0xc2aac6, fort: 0xe8dec9, trim: 0xb28651 },
+  { ground: 0x71646b, clearing: 0x96858a, center: 0xa89896, patch: [0xa99698, 0x887b7c, 0xb0a09c], rock: 0x454451, sun: 0xffcfaf, sky: 0xffe4d1, shade: 0xababc9, fort: 0xd5cbd0, trim: 0x93685f },
+  { ground: 0x666682, clearing: 0x9192ab, center: 0xa6a7b9, patch: [0x9898ae, 0x8384a0, 0xb1b1c3], rock: 0x4a466b, sun: 0xe7d9ff, sky: 0xe5e8ff, shade: 0x9295c8, fort: 0xd9d8ea, trim: 0x8176a2 }
+]
+
+function scenery(b, base, t, i) {
+  const { put } = b
+  const side = i % 2 ? 1 : -1
+  if (base === 0) {
+    put(t.trim, 0, .45, 0, .35, .9, .35)
+    for (let j = 0; j < 3; j++) put([0x397950, 0x4c9f55, 0x76b95e][j], 0, .85 + j * .58, 0, 1.8 - j * .35, 1.18, 1.8 - j * .35, 0, 0, j, 'crown')
+  } else if (base === 1) {
+    // Layered quarry walls and wooden mining trestles.
+    put(t.rock, 0, .62, 0, 1.54, 1.3, 1.1, side * .14)
+    put(0x9a958c, -.25, 1.21, 0, 1.08, .53, 1, -.1)
+    put(0xb9b09b, -.36, 1.53, .05, .72, .29, .72)
+    if (i % 7 === 0) {
+      for (const x of [-.65, .65]) put(0x72583d, x, 1, .53, .17, 2, .17)
+      put(0xa7885d, 0, 1.79, .53, 1.7, .18, .24)
+      put(0x847055, 0, 1.17, .53, 1.7, .12, .12, .55)
+    }
+  } else if (base === 2) {
+    put(0x95c6d6, 0, .61, 0, .94, 1.5, .76, .12, .03, 0, 'rock')
+    put(0xd0edf2, -.36, .86, -.1, .72, 1.89, .64, -.32, 0, 0, 'horn')
+    put(0xe4fbff, .41, .67, .1, .61, 1.39, .55, .4, 0, 0, 'horn')
+    put(0xe9f3f5, 0, .13, 0, 1.75, .36, 1.55, .08, 0, 0, 'rock')
+  } else if (base === 3) {
+    // Crooked living mangroves and capped fungi.
+    put(0x594d42, 0, .82, 0, .32, 1.91, .35, .25)
+    for (const x of [-1, 1]) {
+      put(0x6d5e43, x * .37, .36, .05, .22, .82, .25, -x * .62)
+      put(0x748e55, x * .51, 1.68, -.1, 1.07, .8, 1, x * .22, 0, 0, 'rock')
+    }
+    put(0x85a359, 0, 2, 0, 1.56, .8, 1.3, 0, 0, 0, 'rock')
+    put(0xc5ab80, .62, .24, .45, .15, .55, .15)
+    put(0xa38766, .62, .52, .45, .67, .3, .67, 0, 0, 0, 'crown')
+  } else if (base === 4) {
+    // Shale and broken lightning pylons.
+    put(t.rock, 0, .6, 0, 1.31, 1.48, .85, side * .35, 0, .2, 'rock')
+    put(0x737d92, -.48, .73, -.13, .59, 1.63, .67, -.27, 0, 0, 'rock')
+    if (i % 5 === 0) {
+      put(0x5c6780, .5, 1.25, .1, .25, 2.45, .26)
+      put(0xbdc7ce, .5, 2.14, .1, 1.25, .13, .19)
+      put(0x9bc7dc, .5, 2.45, .1, .46, .42, .46, 0, 0, 0, 'rock')
+      for (const x of [-.1, 1.1]) put(0xb0b9c4, x, 2.38, .1, .13, .5, .14)
+    }
+  } else if (base === 5) {
+    // Eroded sandstone columns, ruins and scrub.
+    put(0xa7815b, 0, .64, 0, .98, 1.32, .94, side * .08)
+    put(0xd4b478, 0, 1.32, 0, 1.21, .22, 1.18)
+    if (i % 3 === 0) {
+      put(0xe0c386, 0, 1.58, 0, 1.76, .32, 1.13)
+      put(0xb28e60, 0, 1.85, 0, .92, .23, .91)
+    } else {
+      put(0x8c9a63, .57, .41, .3, .33, .85, .3)
+      put(0x9dab71, .86, .34, .3, .35, .21, .21)
+      put(0x8c9a63, .98, .51, .3, .19, .46, .21)
+    }
+  } else if (base === 6) {
+    // Basalt chimneys with narrow ember seams.
+    put(t.rock, 0, .61, 0, 1.01, 1.27, .99, side * .11, 0, .2)
+    put(0x60616a, .37, 1.05, -.13, .73, 2.1, .68, -.26, 0, .47)
+    put(0x414653, -.6, .59, .08, .62, 1.34, .69, .2)
+    put(0xc88958, .38, 1.2, .22, .09, 1.31, .035, -.26)
+    put(0xd69e65, .11, .13, .58, .82, .08, .11, 0, 0, .8)
+  } else {
+    // An astronomical ruin with broken obelisks and lavender crystals.
+    put(t.rock, 0, .95, 0, .68, 1.9, .68, side * .14)
+    put(0xb2a5c9, 0, 1.94, 0, .7, .68, .68, 0, 0, 0, 'horn')
+    put(0xaaa1c1, 0, .33, 0, .95, .17, .95)
+    put(0xa6a8c9, .55, .65, .25, .48, 1.34, .48, -.35, 0, 0, 'rock')
+    if (i % 4 === 0) {
+      put(0x9b91b6, 0, 2.64, 0, 1.18, .19, 1.18, 0, 0, 0, 'disk')
+      put(0xd8c6a9, 0, 2.76, 0, .59, .59, .19, .35, 0, 0, 'rock')
+    }
+  }
+}
+
+function fort(b, base, t) {
+  const { origin, put } = b
+  origin(0, 0, 0, -.13)
+  put(t.trim, 0, .12, 0, 3.42, .24, 3.42, 0, 0, 0, 'disk')
+  put(t.fort, 0, .57, 0, 2.32, .91, 2.2)
+  put(teamNavy, 0, .98, 0, 2.45, .22, 2.33)
+  put(teamWhite, 0, 1.48, -.1, 1.42, 1.12, 1.27)
+  for (let i = 0; i < 3; i++) put([teamNavy, teamBlue, 0x299aff][i], 0, 2 + i * .24, -.1, 1.95 - i * .47, .28, 1.83 - i * .45)
+  put(0x492c2a, 0, .59, 1.13, .86, 1, .18)
+  for (let i = -1; i <= 1; i++) put(t.trim, i * .22, .49, 1.25, .19, .85, .11)
+  for (const side of [-1, 1]) {
+    put(0x402c2c, side * .31, 1.48, .55, .19, .42, .05)
+    for (const back of [-1, 1]) {
+      const x = side, z = back * .95
+      put(t.fort, x, .79, z, .71, 1.45, .7)
+      put(teamNavy, x, .36, z, .78, .49, .76)
+      put(teamWhite, x, 1.46, z, .81, .23, .79)
+      put(teamBlue, x, 1.76, z, .94, .56, .94, 0, 0, 0, 'crown')
+      put(0x313a50, x, 1, z + .36, .14, .35, .02)
+      if (base === 1 || base === 5) {
+        for (const dx of [-.28, .28]) put(t.trim, x + dx, 1.67, z, .17, .47, .83)
+      } else if (base === 2) {
+        put(0xcaefff, x, 2.13, z, .39, .8, .39, 0, 0, 0, 'horn')
+      } else if (base === 3) {
+        put(t.trim, x + side * .22, .65, z, .13, 1.36, .79, -side * .19)
+        put(0x91cf73, x, 1.96, z, .48, .32, .48, 0, 0, 0, 'rock')
+      } else if (base === 4) {
+        put(0xb6d0df, x, 2.09, z, .11, .63, .11)
+        put(0xfaf0b3, x, 2.39, z, .28, .28, .28, 0, 0, 0, 'rock')
+      } else if (base === 6) {
+        put(0xeeb26c, x, 1.94, z, .53, .21, .53, 0, 0, 0, 'disk')
+        put(0xf5c987, x, 2.15, z, .31, .39, .31, 0, 0, 0, 'horn')
+      } else if (base === 7) {
+        put(0xe7d9ff, x, 2.12, z, .48, .69, .48, .18 * side, 0, 0, 'rock')
+      }
+    }
+  }
+  put(t.trim, 0, 2.9, -.1, .085, 1.2, .085)
+  put(0xffc833, 0, 3.55, -.1, .18, .2, .18, 0, 0, 0, 'rock')
+  put(teamBlue, .5, 3.17, -.1, 1, .55, .08)
+  put(teamWhite, .46, 3.17, -.045, .28, .28, .08, .78)
+}
+
+function landscape(b, base) {
+  const { put, origin, flush, clear } = b
+  const t = themes[base]
+  clear()
+  let seed = 124 + 77 * base
   function random() {
-    seed = (seed * 16807) % 2147483647
+    seed = seed * 16807 % 2147483647
     return seed / 2147483647
   }
   function choose(list) {
     return list[Math.floor(random() * list.length)]
   }
   origin()
-  put(0x6ab670, 0, -.26, 0, 100, .45, 100)
-  put(0x92c66b, 0, -.09, 0, 17.8, .14, 17.8, 0, 0, 0, 'disk')
-  put(0xa2cf71, 0, -.05, 0, 14.5, .09, 14.5, 0, 0, 0, 'disk')
-  // Fine patches make the clearing read at both phone and landscape scales.
-  for (let i = 0; i < 540; i++) {
+  put(t.ground, 0, -.26, 0, 100, .45, 100)
+  put(t.clearing, 0, -.09, 0, 17.8, .14, 17.8, 0, 0, 0, 'disk')
+  put(t.center, 0, -.05, 0, 14.5, .09, 14.5, 0, 0, 0, 'disk')
+  for (let i = 0; i < 460; i++) {
     const a = random() * TAU
-    const r = 1.6 + Math.sqrt(random()) * 12
-    if (r > 3.65 && r < 5.7) continue
+    const r = 1.7 + Math.sqrt(random()) * 12
+    if (r > 3.55 && r < 5.85) continue
     origin(Math.cos(a) * r, -.01, Math.sin(a) * r, a)
-    const size = .1 + random() * .52
-    put(choose([0x99c769, 0xafd77c, 0x89c062, 0x91c468]), 0, 0, 0, size, .03, size * .5)
-    if (i % 5 === 0) {
-      put(0x56aa31, 0, .09, 0, .07, .23, .07, -.25)
-      put(0x64b93a, -.1, .06, 0, .07, .17, .08, .45)
-      if (i % 10 === 0) put(choose([0xffdd85, 0xfffbee, 0xffedac]), 0, .21, 0, .15, .12, .15)
+    const size = .14 + random() * .55
+    put(choose(t.patch), 0, 0, 0, size, .03, size * (.38 + random() * .4))
+    if (r > 6 && i % 9 === 0) {
+      if (base === 0 || base === 3 || base === 5) {
+        const c = base === 0 ? 0x64a44c : base === 3 ? 0x687d53 : 0x9c9867
+        put(c, 0, .085, 0, .065, .18, .065, -.4)
+        put(c, -.1, .08, 0, .06, .17, .06, .38)
+        if (base === 0 && i % 18 === 0) put(0xffdd85, 0, .2, 0, .13, .11, .13)
+      } else {
+        put(t.rock, 0, .09, .04, .31, .19, .26, .2, 0, 0, 'rock')
+      }
     }
   }
-  // Faceted pines, boulders and mushroom clusters around the forest clearing.
-  for (let i = 0; i < 205; i++) {
+  for (let i = 0; i < 130; i++) {
     const a = i * 2.4
-    const r = 10.36 + random() ** 1.2 * 11
-    const x = Math.cos(a) * r, z = Math.sin(a) * r
-    origin(x, 0, z, a, .65 + random() * .9)
+    const r = 10.1 + random() ** 1.1 * 8.5
+    origin(Math.cos(a) * r, 0, Math.sin(a) * r, a, .65 + random() * .75)
     if (i % 4 === 0) {
-      put(0x72828c, 0, .37, 0, 1.4, 1, 1.26, .2, 0, 0, 'rock')
-      put(0xa1b6ba, .55, .21, .5, .76, .63, .76, .5, 0, 0, 'rock')
-    } else {
-      put(0x824c2e, 0, .5, 0, .48, 1.1, .48)
-      const palette = choose([[0x087450, 0x109761, 0x4abf53], [0x16634e, 0x258f58, 0x70ba37], [0x13846b, 0x17a878, 0x52cf7c]])
-      palette.forEach((c, j) => put(c, 0, .96 + j * .67, 0, 2.1 - j * .4, 1.42, 2.1 - j * .4, 0, 0, j, 'crown'))
-    }
+      put(t.rock, 0, .35, 0, 1.45, .92, 1.26, .2, 0, 0, 'rock')
+      put(choose(t.patch), .52, .19, .45, .65, .5, .62, .4, 0, 0, 'rock')
+    } else scenery(b, base, t, i)
   }
-  for (let i = 0; i < 75; i++) {
-    const a = random() * TAU
-    const r = 9.17 + random() * 2.6
-    origin(Math.sin(a) * r, 0, Math.cos(a) * r, a, .5 + random())
-    put(0x3aa043, 0, .24, 0, .94, .68, 1, .3, 0, 0, 'rock')
-    put(0x7fcb39, .36, .34, 0, .77, .77, .78, .3, 0, 0, 'rock')
-    if (i % 3 === 0) {
-      put(0xffefcf, -.37, .22, .39, .18, .4, .18)
-      put(0xd0a868, -.37, .46, .39, .52, .28, .52, 0, 0, 0, 'crown')
-    }
+  // Low peripheral props give each arena its own approach without masking the swarm.
+  for (let i = 0; i < 35; i++) {
+    const a = i * TAU / 35 + .5 * random()
+    const r = 9.2 + random() * 1.6
+    origin(Math.sin(a) * r, 0, Math.cos(a) * r, a, .5 + random() * .5)
+    put(t.rock, 0, .15, 0, 1.21, .35, .66, .11, 0, 0, 'rock')
+    if (base === 3) put(0x9a9b70, .29, .15, .23, .73, .32, .63, 0, 0, 0, 'disk')
+    if (base === 6) put(0xd59f70, -.15, .205, .2, .58, .04, .12, 0, 0, .42)
+    if (base === 2 || base === 7) put(t.patch[0], .37, .23, .23, .39, .53, .39, -.13, 0, 0, 'horn')
   }
+  // The track stays the same subdued neutral construction in every biome.
   for (let i = 0; i < 72; i++) {
     const a = i * TAU / 72
     origin(Math.sin(a) * radius, 0, Math.cos(a) * radius, a)
     put(0x69766f, 0, .155, 0, .51, .31, 1.89)
-    for (const edge of [-.89, .89]) {
-      put(0x79867b, 0, .32, edge, .5, .075, .12)
-    }
+    for (const edge of [-.89, .89]) put(0x79867b, 0, .32, edge, .5, .075, .12)
   }
-  // Repeat the squad's white trim and blue armor across the fort.
-  origin(0, 0, 0, -.13)
-  put(0x745044, 0, .12, 0, 3.42, .24, 3.42, 0, 0, 0, 'disk')
-  put(0xc3ddf2, 0, .57, 0, 2.32, .91, 2.2)
-  put(teamNavy, 0, .98, 0, 2.45, .22, 2.33)
-  put(teamWhite, 0, 1.48, -.1, 1.42, 1.12, 1.27)
-  for (let i = 0; i < 3; i++) put([teamNavy, teamBlue, 0x299aff][i], 0, 2 + i * .24, -.1, 1.95 - i * .47, .28, 1.83 - i * .45)
-  put(0x492c2a, 0, .59, 1.13, .86, 1, .18)
-  for (let i = -1; i <= 1; i++) put(0xa85525, i * .22, .49, 1.25, .19, .85, .11)
-  for (const side of [-1, 1]) {
-    put(0x402c2c, side * .31, 1.48, .55, .19, .42, .05)
-    for (const back of [-1, 1]) {
-      const x = side, z = back * .95
-      put(0xc3ddf2, x, .79, z, .71, 1.45, .7)
-      put(teamNavy, x, .36, z, .78, .49, .76)
-      put(teamWhite, x, 1.46, z, .81, .23, .79)
-      put(teamBlue, x, 1.76, z, .94, .56, .94, 0, 0, 0, 'crown')
-      put(0x313a50, x, 1, z + .36, .14, .35, .02)
-    }
-  }
-  put(0x63342a, 0, 2.9, -.1, .085, 1.2, .085)
-  put(0xffc833, 0, 3.55, -.1, .18, .2, .18, 0, 0, 0, 'rock')
-  put(teamBlue, .5, 3.17, -.1, 1, .55, .08)
-  put(teamWhite, .46, 3.17, -.045, .28, .28, .08, .78)
+  fort(b, base, t)
   flush()
 }
 
 function warrior(b, unit, pos, time, lift) {
   const { put, origin } = b
-  const { type, level, kick } = unit
+  const { type, level } = unit
+  const kick = unit.kick || 0
   const { color } = classes[type]
-  const skin = [0xffb467, 0xd98955, 0xffcd93][type]
-  const hair = [0x733125, 0x3e234d, 0x1d3e60][type]
-  const steel = level > 2 ? 0xffca2f : 0xb9c7d9
+  const skin = skinTones[type]
+  const hair = hairTones[type]
+  const steel = level >= 7 ? 0xffe8a4 : level >= 5 ? 0xffcb49 : level >= 3 ? 0xcce3f2 : 0xb9c7d9
+  const tier = level >= 7 ? 3 : level >= 5 ? 2 : level >= 3 ? 1 : 0
   const yaw = unit.aim ?? Math.sin(pos.angle) * .34 + .14
   const bounce = .04 * Math.sin(time * 4 + pos.angle * 4)
-  origin(pos.x, .39 + bounce + lift, pos.z, yaw, .93 + level * .097 + lift * .3, kick * .14)
+  origin(pos.x, .39 + bounce + lift, pos.z, yaw, .93 + level * .064 + lift * .3, kick * .12)
   for (const side of [-1, 1]) {
     put(teamNavy, side * .2, .16, 0, .34, .35, .44)
     put(teamWhite, side * .46, .76, .07, .29, .45, .4)
@@ -173,71 +280,192 @@ function warrior(b, unit, pos, time, lift) {
   put(teamNavy, 0, 1.49, -.21, 1, .74, .6)
   put(teamBlue, 0, 1.78, 0, 1.07, .39, 1.01)
   put(teamWhite, 0, 1.594, 0, 1.09, .12, 1.04)
-  put(color, -.57, 1.56, -.38, .46, .19, .23, .32)
   for (const side of [-1, 1]) {
     put(0x282036, side * .202, 1.29, .43, .112, .178, .04)
     put(hair, side * .21, 1.44, .44, .229, .061, .041, side * .18)
   }
   put(0x693438, 0, 1.104, .431, .17, .045, .04)
+  // The left arm always carries a small white-faced team shield.
+  put(teamNavy, -.60, .81, .29, .41, .58, .16, -.08)
+  put(teamWhite, -.60, .81, .39, .30, .44, .07, -.08)
+  put(color, -.60, .81, .44, .14, .22, .035, -.08)
+
   if (type === 0) {
-    put(color, 0, 2.1, 0, .32, .44, 1.11, -.1)
-    if (level >= 3) {
-      put(0x592f21, .62, .92 + kick * .2, .4, .21, .25, 1.55)
-      put(steel, .62, .96 + kick * .2, .87, 1.17, .14, .16)
-      put(color, .62, 1.08 + kick * .2, .82, .15, .12, 1.08)
+    put(color, 0, 2.006, 0, .32, .15, 1.07)
+    if (tier === 0) {
+      put(0x885631, .7, 1.22, .23, .15, 1.8, .15, -.17, -.32 + kick)
+      put(0xca9757, .85, 1.8, .49, .19, .49, .18, -.17, -.32 + kick)
+      if (level === 2) put(0x9c673d, .72, 1, -.28, .13, 1.3, .13, -.30, -.28)
     } else {
-      put(0x79431e, .67, 1.01, .16, .14, 2.04, .14, -.14, kick * 1.37)
-      put(color, .82, 2.12 - kick, .17 + kick, .36, .58, .34, -.14, kick, 0, 'crown')
-      if (level === 2) put(teamBlue, .93, 1.87 - kick, .18 + kick, .45, .17, .16, -.25)
+      put(0x734522, .68, .92, .29, .3, .28, 1.36)
+      for (let i = -tier; i <= tier; i++) {
+        put(steel, .68 + i * .12, .97, .72 - Math.abs(i) * .09, .12, .19, .81, 0, 0, i * .06)
+      }
+      put(color, .68, 1.1, .67, .39 + tier * .15, .13, .34)
+      put(0x875223, .65, .99, -.46, .32, .36, .51)
     }
   } else if (type === 1) {
-    put(color, 0, 2.04, .01, .73, .23, .73)
-    if (level >= 3) {
-      put(0x5e3496, .67, 1.12 + kick * .25, .23, .62, .62, 1.53)
-      put(steel, .67, 1.12 + kick * .25, .92, .74, .74, .28)
-      put(0x241e29, .67, 1.12 + kick * .25, 1.08, .5, .5, .1)
-    } else {
-      put(0x8647bc, .72, .95 + kick, .3, .8, .83, .8, .32, 0, 0, 'rock')
-      if (level >= 2) put(0xf1cafb, .74, 1.34 + kick, .33, .18, .17, .18)
+    for (const side of [-1, 1]) {
+      put(steel, side * .50, 1.98, 0, .30, .69 + tier * .10, .35, -side * .66, -.12, 0, 'horn')
+      put(color, side * .4, 1.88, 0, .27, .24, .42)
+    }
+    put(0x76513a, .68, .98, .42, .17, .23, 1.54, kick * .22)
+    put(color, .68, 1.12 + kick * .22, .98, .93 + tier * .10, .58 + tier * .1, .62)
+    for (const side of [-1, 1]) put(steel, .68 + side * (.47 + tier * .05), 1.12 + kick * .22, .98, .17, .70 + tier * .1, .69)
+    if (tier) put(0xeee2ff, .68, 1.46 + kick * .22, .98, .38, .12, .48)
+  } else if (type === 2) {
+    put(color, 0, 2.15, 0, .67, .67, .56, .78)
+    put(0xc9f9ff, 0, 2.15, .27, .34, .34, .07, .78)
+    put(0x815b3b, .7, 1.14, .25, .14, 1.82, .14, -.13)
+    put(color, .82, 2.19, .25, .58, .75 + tier * .12, .47, .78)
+    put(0xe7ffff, .83, 2.16, .53, .29, .34, .07, .78)
+    for (let i = 0; i < tier; i++) put(steel, .75 + (i % 2 ? -.38 : .38), 1.78 + i * .18, .27, .13, .56, .14, i % 2 ? .4 : -.4)
+  } else if (type === 3) {
+    put(color, 0, 2.035, .04, .66, .16, .66, 0, 0, 0, 'disk')
+    put(teamNavy, 0, 2.14, .04, .41, .12, .41, 0, 0, 0, 'disk')
+    put(0xffe6bf, 0, 2.22, .04, .21, .08, .21, 0, 0, 0, 'disk')
+    put(color, 0, 1.75, .54, .69, .27, .12)
+    put(0x242d43, 0, 1.78, .63, .37, .29, .12)
+    put(0xfff3cf, 0, 1.79, .7, .21, .19, .035)
+    put(0x4a3e34, .73, .84, -.32, .29, .36, 1)
+    put(steel, .73, .99, .61, .24, .23, 1.88 + tier * .18)
+    put(color, .73, 1.13, .32, .33, .22, .63)
+    put(teamNavy, .73, 1.32, .25, .19, .2, .52)
+    put(steel, .73, .99, 1.62 + tier * .09, .38 + tier * .07, .35, .40)
+  } else if (type === 4) {
+    put(teamNavy, 0, 1.9, -.03, 1.1, .48, 1.1, 0, 0, 0, 'crown')
+    for (const side of [-1, 1]) put(color, side * .17, 2.18, -.03, .29, .20, .70, 0, 0, side * .62)
+    for (const side of [-1, 1]) put(teamNavy, side * .47, 1.39, .04, .27, .71, .65)
+    put(0x6a4e38, .7, 1.12, .46, .23, .25, .23)
+    put(color, .79, .97, .67, .69 + tier * .1, .65, .65, 0, 0, 0, 'rock')
+    put(0xcbe996, .79, 1.34, .67, .26, .25, .26, 0, 0, 0, 'disk')
+    put(steel, .79, 1.52, .67, .32, .11, .32, 0, 0, 0, 'disk')
+    if (tier) put(teamNavy, .35, 1.04, -.46, .63, .69, .23)
+  } else if (type === 5) {
+    put(color, -.11, 2.08, 0, .24, .55, .59, -.49)
+    put(color, .13, 2.34, 0, .21, .54, .59, .68)
+    put(0x5d6576, .67, 1.1, .17, .15, 1.77, .15, -.12)
+    put(steel, .79, 2.01, .17, .75, .18, .22)
+    for (const side of [-1, 1]) {
+      put(color, .79 + side * .3, 2.3, .17, .16, .59 + tier * .12, .24, side * .22)
+      put(0xffffd6, .79 + side * .39, 2.63 + tier * .06, .17, .18, .23, .28, side * .22)
+    }
+    if (tier >= 2) put(color, .79, 2.40, .17, .16, .81, .23)
+  } else if (type === 6) {
+    put(0x774827, 0, 2.00, 0, .93, .12, .45)
+    for (const side of [-1, 1]) {
+      put(color, side * .25, 2.11, .13, .42, .16, .49, 0, 0, 0, 'disk')
+      put(teamNavy, side * .25, 2.21, .13, .24, .10, .28, 0, 0, 0, 'disk')
+      put(teamNavy, side * .25, 1.48, .54, .52, .39, .18)
+      put(color, side * .25, 1.48, .65, .34, .29, .09)
+      put(steel, side * .25, 1.48, .71, .19, .17, .035)
+    }
+    put(teamNavy, .75, .99, .63, .84, .64, .79, 0, 0, 0, 'rock')
+    put(color, .75, 1.24, .62, .57, .17, .57, 0, 0, 0, 'disk')
+    for (let i = 0; i < 5; i++) {
+      const a = i * TAU / 5
+      put(steel, .75 + .39 * Math.sin(a), 1, .63 + .39 * Math.cos(a), .23, .4 + tier * .07, .22, 0, Math.PI / 2, a, 'horn')
     }
   } else {
-    put(0x78fbff, 0, 2.19, 0, .79, .64, .79, 0, 0, 0, 'crown')
-    put(0x613524, .69, .95, .14, .14, 1.65, .14, -.18)
-    put(0x06cefa, .84, 1.81, .14, .42, .45, .39, .76)
-    put(0xd0ffff, .83, 1.82, .35, .21, .21, .06, .76)
-    if (level >= 2) {
-      for (const side of [-1,1]) put(steel, .84 + .31 * side, 1.73, .14, .12, .62, .14, -side * .39)
-    }
+    put(steel, 0, 2.03, 0, 1.03, .17, .93)
+    for (const side of [-1, 0, 1]) put(color, side * .36, 2.21, 0, .19, .4 + (side === 0 ? .19 : 0), .26)
+    put(0xf7edd7, 0, 2.44, -.14, .22, .61 + tier * .14, .69, -.24, -.19)
+    put(0x7d6953, .77, 1.46, .12, .11, 2.54, .11)
+    put(color, 1.08, 2.52, .12, .65 + tier * .08, .46, .12)
+    put(teamWhite, 1.1, 2.54, .2, .27, .21, .07, .78)
+    put(steel, .77, 2.81, .12, .24, .25, .24, 0, 0, 0, 'rock')
   }
+  // Rank studs fill the helmet continuously; the 3/5/7 tiers broaden the armor silhouette.
   for (let rank = 1; rank < level; rank++) {
-    put(0xffef66, (rank - level / 2) * .24, 1.74, .508, .134, .134, .04, .78)
+    put(0xffef66, (rank - level / 2) * .145, 1.82, .515, .10, .10, .05, .78)
   }
-  if (level >= 3) {
-    for (const side of [-1, 1]) put(steel, side * .53, 1, 0, .4, .27, .62)
+  if (tier) {
+    for (const side of [-1, 1]) {
+      put(steel, side * .53, 1, -.05, .41 + tier * .055, .27 + tier * .04, .57)
+      if (tier >= 2) put(color, side * .59, 1.18, -.05, .24, .18, .43)
+      if (tier === 3) put(steel, side * .66, 1.38, -.08, .18, .37, .27, -side * .29, 0, 0, 'horn')
+      if (tier === 3) put(0xffd66c, side * .39, 2.04, -.39, .24, .17, .40, 0, 0, side * .25)
+    }
   }
 }
 
 function monster(b, unit, time) {
   const { put, origin } = b
-  const stride = Math.sin(time * (unit.slow ? 5 : 12) + unit.angle * 4)
-  const color = unit.hit ? 0xff5532 : unit.color
-  const horn = 0x371329
+  const kind = unit.kind || (unit.size > 1.6 ? 'boss' : unit.size > .95 ? 'brute' : unit.size < .68 ? 'runner' : 'grunt')
+  const stride = unit.freeze > 0 ? 0 : Math.sin(time * (unit.slow ? 5 : 12) + unit.angle * 4)
+  const color = unit.hit ? 0xffa05b : hostileColors[kind]
+  const horn = 0x492033
   const step = Math.max(0, Math.min(.34, 1.3 - Math.abs(unit.dist - radius)))
-  origin(unit.x, .06 + step + Math.abs(stride) * .13, unit.z, -Math.PI / 2 - unit.angle, unit.size, stride * .11)
-  put(0x6a1023, 0, .31, 0, .89, .41, .81)
-  put(color, 0, .64, 0, .91, .61, .81)
-  put(horn, 0, .92, -.48, .4, .69, .43, 0, -1.02, 0, 'horn')
-  if (unit.slow) put(0x92f3ff, 0, .14, 0, 1.06, .16, 1.04)
+  origin(unit.x, .06 + step + Math.abs(stride) * .11, unit.z, -Math.PI / 2 - unit.angle, unit.size || .77, stride * .11)
+  const runner = kind === 'runner'
+  const heavy = kind === 'brute' || kind === 'boss'
+  const width = runner ? .61 : heavy ? 1.12 : .91
+  const height = runner ? .94 : heavy ? .88 : .71
+  put(horn, 0, .33, 0, width * .96, .44, .81)
+  put(color, 0, .67, 0, width, height, .81)
   for (const side of [-1, 1]) {
-    put(horn, side * .22, .11, stride * side * .16, .27, .24, .3)
-    put(horn, side * .43, 1.08, -.14, .43, .81, .47, -side * .61, -.52, 0, 'horn')
-    put(0xffe6be, side * .15, .36, .415, .113, .16, .06)
-    put(color, side * .5, .51 + stride * side * .08, .19, .19, .23, .32)
+    put(horn, side * width * .25, .11, stride * side * .25, runner ? .22 : .33, .24, runner ? .46 : .34)
+    put(color, side * width * .58, .58 + stride * side * .08, .2, heavy ? .43 : .23, heavy ? .47 : .28, .37)
   }
-  put(0xffe25a, 0, .72, .4, .48, .35, .12)
-  put(0x1c1730, 0, .72, .47, .16, .27, .05)
+  if (runner) {
+    for (const side of [-1, 1]) put(horn, side * .19, .98, -.22, .27, 1.04, .31, -side * .26, -.78, 0, 'horn')
+    put(0xe9b16c, 0, .34, -.42, .22, .36, .79, 0, .24)
+  } else if (kind === 'brute') {
+    for (const side of [-1, 1]) {
+      put(horn, side * .5, .92, -.06, .48, .62, .56, -side * .52, 0, 0, 'horn')
+      put(0x91746b, side * .65, .62, .22, .52, .37, .47)
+    }
+    put(0x5c3947, 0, .9, -.24, 1.07, .31, .57)
+    put(horn, 0, 1.23, -.15, .42, .31, .91, 0, -.17)
+  } else if (kind === 'shield') {
+    put(0x9b8270, 0, .78, .65, 1.17, .95, .28, 0, -.15)
+    put(0x50283b, 0, .78, .82, .91, .68, .13, 0, -.15)
+    put(0xe7ab69, 0, .78, .91, .37, .38, .12, .78, -.15)
+    for (const side of [-1, 1]) put(horn, side * .43, 1.04, -.17, .38, .63, .42, -side * .55, -.3, 0, 'horn')
+  } else if (kind === 'splitter') {
+    for (const side of [-1, 1]) {
+      put(color, side * .39, .89, -.03, .78, .72, .85, -side * .22, 0, 0, 'rock')
+      put(horn, side * .41, 1.14, -.19, .24, .51, .29, -side * .32, 0, 0, 'horn')
+      put(0xffe69b, side * .4, .94, .41, .18, .19, .06)
+      put(0xa6a45f, side * .43, 1.22, -.17, .18, .23, .19, 0, 0, 0, 'rock')
+    }
+    put(0x4e293e, 0, .88, .37, .105, .52, .11)
+  } else if (kind === 'healer') {
+    put(0xb49b7b, 0, .72, -.48, .79, .79, .45)
+    put(0x704760, 0, 1.13, -.08, .69, .7, .70, 0, 0, 0, 'crown')
+    put(0xf6d8a5, 0, 1.43, -.08, .27, .27, .27, 0, 0, 0, 'rock')
+    put(horn, .6, .96, .4, .14, 1.79, .14, -.18)
+    put(0xffe4bc, .72, 1.89, .4, .59, .18, .2)
+    put(0xffe4bc, .72, 1.89, .4, .20, .18, .58)
+  } else if (kind === 'boss') {
+    for (const side of [-1, 1]) {
+      put(horn, side * .52, 1.15, -.1, .51, .97, .53, -side * .53, -.27, 0, 'horn')
+      put(0xf5a964, side * .72, 1.42, -.14, .23, .38, .28, -side * .53, -.27, 0, 'horn')
+      put(0x71394a, side * .68, .65, .13, .68, .35, .60)
+      put(0xf4b969, side * .7, .68, .52, .25, .25, .16, .78)
+      put(0xeee2c2, side * .23, .49, .48, .14, .30, .12, side * .16, Math.PI, 0, 'horn')
+    }
+    put(horn, 0, 1.14, -.32, .42, .72, .44, 0, -.73, 0, 'horn')
+    put(0xe3aa6a, 0, 1.07, .23, .63, .22, .45)
+  } else {
+    put(horn, 0, 1.14, -.24, .39, .63, .42, 0, -.71, 0, 'horn')
+    for (const side of [-1, 1]) put(horn, side * .36, 1.14, -.09, .32, .58, .36, -side * .61, -.24, 0, 'horn')
+    for (const side of [-1, 1]) put(0xf4b67c, side * .29, .43, .42, .13, .18, .07)
+  }
+  if (kind !== 'shield' && kind !== 'splitter') {
+    put(0xffe2a5, 0, .78, .4, runner ? .34 : .47, .27, .14)
+    put(0x291e34, 0, .78, .48, .14, .21, .07)
+  }
+  // Status particles sit at head and shoulders, leaving the enemy's team silhouette intact.
+  if (unit.poison > 0) {
+    put(0xa6e96e, -.42, 1.12 + Math.sin(time * 6 + unit.angle) * .15, .13, .22, .22, .22, .4, 0, 0, 'rock')
+    put(0xb8f795, .39, .92 + Math.cos(time * 5 + unit.angle) * .13, .04, .17, .17, .17, .7, 0, 0, 'rock')
+  }
+  if (unit.freeze > 0 || unit.slow > 0) {
+    for (const side of [-1, 1]) put(0xc9f2ff, side * .42, .24, -.05, .26, unit.freeze > 0 ? .72 : .34, .28, side * .3, 0, 0, 'horn')
+    if (unit.freeze > 0) put(0x95d7ee, 0, .43, .39, .69, .28, .19, -.15)
+  }
 }
-
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
   renderer.shadowMap.enabled = true
@@ -252,10 +480,26 @@ export function createStage(canvas) {
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: .1, far: 40 })
   sun.shadow.normalBias = .018
   sun.shadow.bias = -.00025
-  scene.add(sun, new THREE.HemisphereLight(0xfffaff, 0xb9ccf9, 1.85))
-  landscape(scene)
-  // Up to 11 boxes and three horns per monster. Headroom covers the squad, belt and bursts.
-  const moving = batch(scene, { box: maxEnemies * 11 + 2400, horn: maxEnemies * 3, ring: 48, rock: 160, crown: 60 }, true)
+  const sky = new THREE.HemisphereLight(0xfffaff, 0xb9ccf9, 1.85)
+  scene.add(sun, sky)
+  const terrain = batch(scene, { box: 1800, disk: 240, crown: 420, rock: 660, horn: 360 })
+  let base = -1
+  function setBase(next) {
+    if (next === base) return
+    base = next
+    const theme = themes[base]
+    landscape(terrain, base)
+    scene.background.set(theme.ground)
+    sun.color.set(theme.sun)
+    sky.color.set(theme.sky)
+    sky.groundColor.set(theme.shade)
+  }
+  setBase(0)
+  // Budget against bosses with both statuses, twelve upgraded warriors, forty-eight mines
+  // and a saturated effect queue (up to eight lightning primitives per shot).
+  // Reuse these pools throughout the campaign.
+  const moving = batch(scene, { box: maxEnemies * 18 + 4400, horn: maxEnemies * 10 + 350, ring: 64,
+    rock: maxEnemies * 6 + 520, crown: maxEnemies + 24, disk: 600 }, true)
   const { put, origin } = moving
   let scale, centerX, centerY, baseScale, midline
   let zoom = 1
@@ -298,14 +542,22 @@ export function createStage(canvas) {
   const particles = []
   const pulses = []
   const leaps = new Map()
-  function pulse(pos, unit, size, merge) {
+  let activeMines = new Set()
+  function pulse(pos, unit, size, merge, height = .47) {
     if (pulses.length >= 16) pulses.shift()
-    pulses.push({ x: pos.x, z: pos.z, color: classes[unit.type].color, size, merge, age: 0, ttl: merge ? .52 : .28 })
+    pulses.push({ x: pos.x, z: pos.z, color: classes[unit.type].color, size, merge, height, age: 0, ttl: merge ? .52 : .28 })
   }
   function impact(event, pos, unit, target) {
+    if (event === 'hit') return
     if (event === 'shot') {
+      if (unit.type === 1) {
+        pulse(pos, unit, reach(unit), false)
+        if (unit.level >= 5) pulse(pos, unit, reach(unit) + .7 + .3 * Math.floor((unit.level - 1) / 2), false, .6)
+        return
+      }
       if (particles.length >= 420) particles.shift()
-      particles.push({ event, pos, unit, target: { x: target.x, z: target.z }, age: 0, ttl: .17 })
+      const ttl = unit.type === 3 ? .13 : unit.type === 5 ? .19 : unit.type === 6 ? .24 : .17
+      particles.push({ event, pos: { x: pos.x, z: pos.z }, unit, target: { x: target.x, z: target.z }, age: 0, ttl })
       return
     }
     if (event === 'merge') {
@@ -324,7 +576,60 @@ export function createStage(canvas) {
     }
     if (particles.length > 420) particles.splice(0, particles.length - 420)
   }
-  function draw(game, time, dt, drag, placing, selectedUnit) {
+  function beam(color, ax, az, bx, bz, height, width) {
+    put(color, (ax + bx) / 2, height, (az + bz) / 2, width, width,
+      Math.hypot(bx - ax, bz - az) + .03, 0, 0, Math.atan2(bx - ax, bz - az))
+  }
+  function mineModel(mine, time) {
+    origin(mine.x, .13, mine.z, time * .24, .65 + (mine.level || 1) * .045)
+    put(0x443746, 0, .15, 0, .88, .3, .88, 0, 0, 0, 'disk')
+    put(0xff963e, 0, .31, 0, .62, .14, .62, 0, 0, 0, 'disk')
+    for (let i = 0; i < 4; i++) {
+      const a = i * TAU / 4
+      put(0xdbc7ad, .4 * Math.sin(a), .15, .4 * Math.cos(a), .22, .39, .24, 0, Math.PI / 2, a, 'horn')
+    }
+    const armed = mine.arm <= 0
+    put(armed ? 0xffe6a1 : 0x8e6953, 0, .44, 0, .16 + (armed ? .06 * Math.sin(time * 10) : 0), .13, .16, 0, 0, 0, 'rock')
+  }
+  function commanderMark(a) {
+    const r = radius - 1.55
+    const height = .36
+    const half = .17
+    const ax = r * Math.cos(a - half), az = r * Math.sin(a - half)
+    const bx = r * Math.cos(a + half), bz = r * Math.sin(a + half)
+    beam(0x543b32, ax, az, bx, bz, height, .26)
+    beam(0xffcb53, ax, az, bx, bz, height + .07, .16)
+    for (const side of [-1, 1]) {
+      const end = a + side * half
+      const x = r * Math.cos(end), z = r * Math.sin(end)
+      const capX = (r + .22) * Math.cos(end), capZ = (r + .22) * Math.sin(end)
+      beam(0x543b32, x, z, capX, capZ, height, .25)
+      beam(0xffe396, x, z, capX, capZ, height + .07, .14)
+    }
+    put(0x543b32, r * Math.cos(a), height + .06, r * Math.sin(a), .37, .16, .37, 0, 0, a + .78)
+    put(0xffefb5, r * Math.cos(a), height + .15, r * Math.sin(a), .23, .11, .23, 0, 0, a + .78)
+  }
+  function overdriveFort(time) {
+    origin()
+    // Keep the energy orbit around the protected fort, clear of the rotating warriors.
+    const r = 2.24 + Math.sin(time * 6) * .07
+    put(0xffd66c, 0, .42, 0, r, r, 1, 0, -Math.PI / 2, 0, 'ring')
+    for (let i = 0; i < 4; i++) {
+      const a = i * TAU / 4 + time * 2.8
+      for (let j = 0; j < 3; j++) {
+        const from = a - j * .13, to = from - .14
+        const y = .56 + Math.sin(time * 5 + i) * .11
+        const ax = r * Math.cos(from), az = r * Math.sin(from)
+        const bx = r * Math.cos(to), bz = r * Math.sin(to)
+        beam(0xc78638, ax, az, bx, bz, y, .21 - j * .04)
+        beam(0xffe69b, ax, az, bx, bz, y + .07, .13 - j * .025)
+      }
+      put(0xfff0b5, r * Math.cos(a), .85 + Math.sin(time * 7 + i) * .25, r * Math.sin(a),
+        .26, .26, .26, time * 3, 0, a, 'rock')
+    }
+  }
+  function draw(game, time, dt, drag, offer, selectedUnit) {
+    setBase(Math.max(0, Math.min(themes.length - 1, (game.base || 1) - 1)))
     const targetZoom = game.phase === 'prep' ? 1 : .82
     if (Math.abs(zoom - targetZoom) > .001 && !drag) {
       zoom += (targetZoom - zoom) * Math.min(dt * 5, 1)
@@ -340,9 +645,9 @@ export function createStage(canvas) {
       const pos = slotPosition(game, i)
       const yaw = Math.PI / 2 - pos.angle
       origin(pos.x, 0, pos.z, yaw)
-      const over = i === drag?.to
-      const canMerge = active !== unit && match(active, unit)
-      const open = !unit && placing
+      const canMerge = active !== unit && match(active || offer, unit)
+      const open = !unit && offer
+      const over = i === drag?.to && (drag.from >= 0 || Boolean(open || canMerge))
       const selected = unit && unit === selectedUnit
       // Mark interaction targets at their corners so the floor beneath the warrior stays neutral.
       if (over || canMerge || selected) {
@@ -368,9 +673,29 @@ export function createStage(canvas) {
       } else {
         const jump = Math.sin(Math.PI * (leaps.get(unit) || 0) / .52) * .81
         warrior(moving, unit, pos, time, drag?.from === i ? .45 : jump)
+        const armorHeight = 1.48 + unit.level * .055 + jump
+        if (unit.commanderBuff > 0) {
+          origin(pos.x, armorHeight, pos.z, time * .5)
+          for (const side of [-1, 1]) put(0xffe0a1, side * .88, .14, 0, .17, .28, .17, side * .3)
+        }
+        if (game.overdrive > 0) {
+          origin(pos.x, armorHeight, pos.z, time * 5)
+          for (const side of [-1, 1]) put(0xfff3a5, side * 1.08, .3 + Math.sin(time * 8 + side) * .14, 0, .18, .34, .18, .5)
+        }
         if (selected) {
+          if (unit.type === 7) {
+            // Show exactly the belt neighbors reached by a selected Commander, even if a slot is empty.
+            origin()
+            const count = 1 + Math.floor((unit.level - 1) / 2)
+            for (const side of [-1, 1]) {
+              for (let n = 1; n <= count; n++) {
+                const linked = slotPosition(game, (i + side * n + game.slots.length) % game.slots.length)
+                commanderMark(linked.angle)
+              }
+            }
+          }
           // A camera-facing arrow stays visible above the warrior during inspection.
-          origin(pos.x, 3.32 + unit.level * .26, pos.z - .1)
+          origin(pos.x, 3.45 + unit.level * .18, pos.z - .1)
           for (const side of [-1, 1]) {
             const tilt = side * .65
             put(0x513b16, side * .17, 0, 0, .48, .26, .12, tilt, -phi)
@@ -384,14 +709,25 @@ export function createStage(canvas) {
         put(0x929e8f, 0, .035, sign * .19, .075, .035, .44, 0, 0, sign * game.direction * .48)
       }
     })
+    if (game.overdrive > 0) overdriveFort(time)
     for (const foe of game.enemies) monster(moving, foe, time)
+    const mines = new Set(game.mines || [])
+    for (const mine of mines) mineModel(mine, time)
+    if (game.phase === 'battle' && mines.size < 48) {
+      for (const mine of activeMines) {
+        if (!mines.has(mine) && mine.arm <= 0 && mine.life > 0) pulse(mine, { type: 6 }, mine.radius, false)
+      }
+    }
+    activeMines = mines
     origin()
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]
       p.age += dt
       const t = p.age / p.ttl
       if (t >= 1) {
-        if (p.event === 'shot' && splash(p.unit)) pulse(p.target, p.unit, splash(p.unit), false)
+        if (p.event === 'shot' && (p.unit.type === 2 || p.unit.type === 4) && splash(p.unit)) {
+          pulse(p.target, p.unit, splash(p.unit), false, .6)
+        }
         particles.splice(i, 1)
         continue
       }
@@ -400,18 +736,43 @@ export function createStage(canvas) {
         const height = 1.51 - .88 * t + Math.sin(Math.PI * t) * .68
         const x = p.pos.x + dx * t, z = p.pos.z + dz * t
         const yaw = Math.atan2(dx, dz)
-        const upgraded = p.unit.level >= 2
-        if (p.unit.type === 1) {
-          const size = upgraded ? .82 : .47
-          put(upgraded ? 0x8221ed : 0x474057, x, height, z, size, size, size, t * 5, 0, 0, 'rock')
-        } else {
-          const width = upgraded ? .2 : .129
-          put(p.unit.type === 0 ? 0xffdb51 : 0x69fcff, x, height, z, width, width, 1.01, 0, .3, yaw)
+        const type = p.unit.type
+        const color = classes[type].color
+        const upgraded = p.unit.level >= 3
+        if (type === 3) {
+          // A single, narrow line reaches the farthest pierced target.
+          const endX = p.target.x, endZ = p.target.z
+          beam(color, p.pos.x, p.pos.z, endX, endZ, 1.0, .2 * (1 - t))
+          beam(0xffe8c1, p.pos.x, p.pos.z, endX, endZ, 1.04, .09)
+        } else if (type === 5) {
+          // Each event is one actual link of the chain. The arc stays elevated and thin.
+          const distance = Math.hypot(dx, dz) || 1
+          const nx = -dz / distance, nz = dx / distance
+          let ax = p.pos.x, az = p.pos.z
+          for (let j = 1; j <= 4; j++) {
+            const frac = j / 4
+            const shift = j === 4 ? 0 : (j % 2 ? .16 : -.16) * Math.sin(t * 15 + j * 2)
+            const bx = p.pos.x + dx * frac + nx * shift
+            const bz = p.pos.z + dz * frac + nz * shift
+            beam(0xbdeaff, ax, az, bx, bz, 1.09, .11 + .045 * (1 - t))
+            beam(0xecfdff, ax, az, bx, bz, 1.14, .045)
+            ax = bx
+            az = bz
+          }
+        } else if (type === 0) {
+          const width = upgraded ? .15 : .10
+          put(upgraded ? 0xffdb51 : 0xa5723f, x, height, z, width, width, upgraded ? .82 : 1.06, 0, .3, yaw)
+          if (!upgraded) put(0xd9a96f, x + Math.sin(yaw) * .44, height - .1, z + Math.cos(yaw) * .44, .12, .13, .24, 0, .3, yaw)
+        } else if (type === 2 || type === 4) {
+          put(type === 2 ? 0x9bf4ff : color, x, height, z, .40, .40, .40, t * 5, .2, yaw, 'rock')
+          put(type === 2 ? 0xe7fbff : 0xe5f8ba, x, height + .15, z, .15, .27, .15, t * 4)
+        } else if (type === 6) {
+          put(color, x, height, z, .52, .31, .52, t * 4, .2, yaw, 'disk')
         }
-        if (upgraded) {
+        if (upgraded && type !== 3 && type !== 5) {
           const trail = Math.min(.38, t)
           const length = Math.hypot(dx, dz) * trail
-          put(classes[p.unit.type].color, x - dx * trail * .5, height, z - dz * trail * .5, .11, .11, length + .04, 0, 0, yaw)
+          put(color, x - dx * trail * .5, height, z - dz * trail * .5, .1, .1, length + .04, 0, 0, yaw)
         }
       } else {
         const size = (p.event === 'kill' ? .23 : .32) * (1 - t)
@@ -428,7 +789,7 @@ export function createStage(canvas) {
         continue
       }
       const r = p.size * (1 - (1 - t) ** 2)
-      put(p.color, p.x, .48, p.z, r, r, 1, 0, -Math.PI / 2, 0, 'ring')
+      put(p.color, p.x, p.height, p.z, r, r, 1, 0, -Math.PI / 2, 0, 'ring')
       if (p.merge) {
         put(0xffffaf, p.x, .52, p.z, r * .93, r * .93, 1, 0, -Math.PI / 2, 0, 'ring')
         put(p.color, p.x, .56, p.z, r * .66, r * .66, 1, 0, -Math.PI / 2, 0, 'ring')
@@ -440,6 +801,7 @@ export function createStage(canvas) {
   function reset() {
     particles.length = pulses.length = 0
     leaps.clear()
+    activeMines.clear()
   }
   return { resize, draw, impact, project, slotAt, reset }
 }

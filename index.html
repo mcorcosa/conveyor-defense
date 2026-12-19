@@ -6,6 +6,7 @@
   <title>Conveyor Tower Defense</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="campaign.css">
 </head>
 <body>
   <canvas id="world" aria-label="Conveyor battlefield"></canvas>
@@ -17,14 +18,19 @@
       <span class="heart">♥</span>
       <div class="meter"><div id="hp"></div><strong id="health">100 / 100</strong></div>
     </div>
-    <div class="wave plate"><b id="wave">WAVE 1 / 5</b><div id="track"></div></div>
+    <div class="wave plate"><small id="base-name"></small><b id="wave">WAVE 1 / 5</b><div id="track"></div></div>
     <div class="actions">
       <div class="plate bank"><i class="coin"></i><strong id="coins">60</strong></div>
       <button id="pause" aria-label="Pause game" title="Pause"><i></i><i></i></button>
     </div>
-    <div id="teams">
-      <span><i class="shield" aria-hidden="true"></i>Your squad</span>
-      <span><i class="fiend" aria-hidden="true"></i>Enemies</span>
+    <div id="status-row">
+      <div id="teams">
+        <span><i class="shield" aria-hidden="true"></i>Your squad</span>
+        <span><i class="fiend" aria-hidden="true"></i>Enemies</span>
+      </div>
+      <div id="style-meter" class="plate" role="meter" aria-label="Style" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <strong id="style-label">STYLE 0%</strong><span class="style-gauge"><i id="style-fill"></i></span>
+      </div>
     </div>
   </header>
   <aside id="inspection" hidden aria-label="Warrior details">
@@ -37,10 +43,15 @@
       <div><dt>Range</dt><dd id="inspect-range"></dd></div>
       <div><dt>Attacks/s</dt><dd id="inspect-rate"></dd></div>
     </dl>
+    <div id="inspect-crit"></div>
     <div id="inspect-ability"></div>
     <div id="inspect-merge"></div>
   </aside>
   <footer id="controls">
+    <div id="intel">
+      <div id="preview" class="plate"><strong id="preview-title"></strong><span id="preview-text"></span></div>
+      <button id="repair" hidden>Repair +25 HP <span><i class="coin"></i> 20</span></button>
+    </div>
     <div id="hint" role="status">Drag matching warriors together to merge</div>
     <div class="dock">
       <button id="reverse" title="Reverse the conveyor" aria-label="Reverse conveyor">
@@ -60,9 +71,12 @@
       <p id="subtitle"></p>
       <button id="mute">Sound on</button>
       <button id="resume">Resume</button>
+      <button id="retry" hidden>Retry wave</button>
       <button id="restart">Restart</button>
+      <button id="map">Base map</button>
     </section>
   </div>
+  <div id="campaign" hidden></div>
   <script type="module" src="game.js"></script>
 </body>
 </html>
