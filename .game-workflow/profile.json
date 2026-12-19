@@ -1,0 +1,34 @@
+{
+  "id": "conveyor-tower-defense",
+  "title": "Conveyor Tower Defense",
+  "engine": "Three.js 0.187.0 (WebGL, browser ES modules)",
+  "bridgeRevision": "@playbridge/core 0.1.0, vendor/playbridge-core-0.1.0.tgz, SHA256 B62FA84E6D859DC2C2B0C728C6ED3FA9E53A8BE5CC00EC69492256F41EF34474",
+  "sources": [],
+  "tags": [
+    "playbridge"
+  ],
+  "team": {
+    "gameplayManager": "01a28eaa-786f-7871-9166-27c1efb58dfd",
+    "artDirector": "01a28eaa-a3bb-7fe0-a297-6b57f676640c",
+    "engineeringManager": "01a28eab-0381-7901-bb48-ba7baeafb844",
+    "soundManager": "01a28eab-30cb-79c0-b4c0-2c8bb4a0154e"
+  },
+  "controls": [
+    "Tap an offer for a free preview, even with zero coins or a full belt. Tap a belt warrior to inspect its current level, stats, abilities and next merge blast. Close with X.",
+    "To buy, tap an offer then a glowing +, or drag the offer to an empty slot. Payment occurs on successful placement. Place at least one warrior to start.",
+    "Drag to move, swap or merge warriors of the same type and level. Dragging slows time. Drop on Sell for a partial refund while keeping at least one warrior.",
+    "Reverse changes belt direction. Start Wave and Next Wave launch combat. Pause or Escape opens the pause menu. Play Again resets the run."
+  ],
+  "decisions": [
+    "Owner instruction, 2026-12-19, PM chat 01a28e4c-6f2a-7572-b924-e874c6ad544a. For Conveyor Tower Defense, all managers including the PM use GPT-6.3 Astra High, overriding shared manager defaults. The Art Director also owns UI. Managers plan, define scope, make decisions within that scope, delegate implementation to workers and independently verify results. Only workers implement. Managers may spawn workers for assignments and choose each worker’s model and reasoning effort based on task difficulty, risk and required capabilities.",
+    "Owner decisions, 2026-12-19, PM chat 01a28e4c-6f2a-7572-b924-e874c6ad544a. Iterate through playtests. Prioritize power fantasy, satisfying chaos, collection and progression, then mastery. Alternate pressure with breakthroughs that let the whole rotating army dominate.",
+    "First playable. Defend one base with three specialized warrior types on a reversible loop of fixed slots. Buy, reposition and merge warriors as escalating swarms cross the belt and attack the base until defeated. Warriors target automatically. Kills earn coins. Only the purchased offer refreshes.",
+    "2026-12-19 owner revision in the PM chat. Manual placement on an initially empty belt supersedes automatic placement. Introduce fewer warrior types at first and reduce enemy counts throughout the first base. Slow the approach, extend warrior range and zoom out. Show damage numbers on impact and temporary health bars on surviving enemies that took damage.",
+    "Iteration 5 owner request in the PM chat. Show each warrior’s damage, range, fire rate and actual abilities. The owner cited poison as an example.",
+    "Art direction. Blocky stylized 3D warriors carry their own weapons. Start with sticks and stones. Use exaggerated physics, weird and menacing comic enemies, and spectacular destruction.",
+    "Later campaign. Fresh defenses at each base, varying layouts, environmental effects and enemy formations. Players choose loadouts, preview waves, buy repairs between waves and get one retry per level. Target 4–6 minutes per base.",
+    "Later progression. Achievements and best ranks from D through S fund a connected network of permanent passives and warrior unlocks. Improved ranks pay the difference. Raise both starting and peak technology across bases. Merges advance warriors within battles. Bring back earlier enemies at original strength alongside evolved variants for revenge.",
+    "Later Style meter. Reward combos, variety and tactical play. Decay during combat inactivity, carry across waves and trigger Overdrive automatically when full. Tune after playtesting."
+  ],
+  "notes": "Run npm start and open http://127.0.0.1:4917/. Iteration 5 added warrior inspection, tested in desktop Chrome and Chrome mobile emulation. Spear gains multi-target volleys at level 2. Rock deals splash damage. Frost slows enemies by 60% for 1.8 seconds and gains an area hit at level 2. The opening still introduces Spear, Rock and Frost before waves 1, 2 and 3 respectively. Earlier pacing evidence is in workspace docs/handoffs/2026-12-19-conveyor-tower-defense-gentle-opening.md. Owner feedback on pacing and readability is pending."
+}
