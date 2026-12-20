@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createCampaign } from '../campaign.js'
-import { awardVictory, buyUpgrade, loadProgress, newProgress, pendingBruiser, saveProgress } from '../progress.js'
+import { newGame } from '../battle.js'
+import { awardVictory, battleOptions, buyUpgrade, loadProgress, newProgress, pendingBruiser, saveProgress } from '../progress.js'
 
 function node(tag) {
   const result = {
@@ -63,26 +64,29 @@ test('controller launches fresh tutorial, resumes pending Bruiser, and deploys h
   assert.equal(campaign.active(), true)
   assert.ok(root.textContent.includes('Victory!'))
   assert.ok(root.textContent.includes('Unlock Bruiser'))
+  assert.ok(find(root, item => item.tag === 'details'))
   assert.ok(pendingBruiser(loadProgress()))
   // Simulate reload without clicking through the victory screen first.
   campaign = boot()
   assert.ok(root.textContent.includes('Your first permanent upgrade'))
   click(root, 'Bruiser')
-  assert.ok(root.textContent.includes('Deploy to Base 2'))
+  assert.ok(root.textContent.includes('Play Base 2'))
   assert.equal(pendingBruiser(loadProgress()), false)
-  click(root, 'Deploy to Base 2')
+  click(root, 'Play Base 2')
   assert.equal(campaign.active(), false)
   assert.deepEqual(launches.at(-1).loadout, [0, 2, 1])
   campaign.victory(win(2))
+  assert.ok(root.textContent.includes('Play Base 3'))
   click(root, 'Workshop')
   click(root, 'Sniper')
-  click(root, 'Deploy to Base 3')
+  click(root, 'Squad')
   assert.ok(root.textContent.includes('3 / 3 selected'))
   assert.ok(find(root, item => item.dataset.type === 3 && item.attributes['aria-pressed'] === 'true'))
   click(root, 'Ice')
   assert.ok(root.textContent.includes('2 / 3 selected'))
   click(root, 'Bruiser')
-  click(root, 'Deploy squad')
+  click(root, 'Save squad')
+  click(root, 'Play Base 3')
   assert.deepEqual(launches.at(-1).loadout, [0, 3, 1])
   campaign.map()
   assert.ok(root.textContent.includes('Campaign map'))
@@ -98,8 +102,39 @@ test('campaign remains playable and communicates session-only state when storage
   assert.ok(root.textContent.includes('Device storage is unavailable'))
   click(root, 'Unlock Bruiser')
   click(root, 'Bruiser')
-  click(root, 'Deploy to Base 2')
+  click(root, 'Play Base 2')
   assert.equal(launches.at(-1).base, 2)
+})
+
+test('existing cleared campaign launches the frontier and replays Base 1 directly from map', () => {
+  const { root, launches, boot } = harness()
+  const progress = newProgress()
+  awardVictory(progress, win(1))
+  buyUpgrade(progress, 'warrior-1')
+  awardVictory(progress, win(2))
+  buyUpgrade(progress, 'warrior-3')
+  saveProgress(progress)
+  const campaign = boot()
+  click(root, 'Sprout Outpost')
+  assert.equal(launches.at(-1).base, 1)
+  campaign.map()
+  click(root, 'Shiver Ridge')
+  assert.equal(launches.at(-1).base, 3)
+  assert.deepEqual(launches.at(-1).loadout, [0, 2, 3])
+  campaign.victory(win(3))
+  click(root, 'Play Base 4')
+  assert.equal(launches.at(-1).base, 4)
+})
+
+test('legacy supply bonus is starting charge progress in the arcade battle', () => {
+  const progress = newProgress()
+  awardVictory(progress, { ...win(1), hp: 100, damageTaken: 0, merges: 12, peakLevel: 4, overdrives: 2 })
+  buyUpgrade(progress, 'warrior-1')
+  assert.ok(buyUpgrade(progress, 'supply'))
+  const game = newGame(battleOptions(progress, 2))
+  assert.equal(game.charges, 3.5)
+  assert.deepEqual(game.loadout, [0, 2, 1])
+  assert.ok(game.enemies.length > 0)
 })
 
 test('final campaign victory celebrates all secured bases and shows S-rank replay progress', () => {

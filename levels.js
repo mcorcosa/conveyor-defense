@@ -1,95 +1,27 @@
-// Waves are packets rather than a steady stream: players have time to exploit
-// each formation and queue recruits before the next front arrives.
+// A finite army is visible from the start. Inner ranks charge first; outer
+// ranks rush in when the current attackers are thinned, independently of time.
 const g = 'grunt', r = 'runner', b = 'brute', s = 'shield', p = 'splitter', h = 'healer'
 
-function wave(preview, count, hp, speed, gap, pack, fronts, roster, reward, options = {}) {
-  return { preview, count, hp, speed, gap, pack, fronts, roster, reward, ...options }
-}
-
 export const bases = [
-  {
-    name: 'Sprout Outpost', theme: 'meadow', tip: 'Recruit a Shooter and wait for it to board. Matching warriors merge at the front station; add Ice after wave one.',
-    waves: [
-      wave('First training squad', 12, 18, .38, 2.8, 3, 1, [g], 6, { formation: 'fixed' }),
-      wave('Swift scouts and grunts', 24, 23, .48, 2.6, 4, 1, [g, g, g, r], 6),
-      wave('Two fronts, tough bodies', 36, 28, .53, 2.6, 6, 2, [g, r, g, g, b, g], 5),
-      wave('Packed enemy squads', 48, 35, .58, 2.5, 8, 2, [g, r, g, b, g, g, r, g], 5),
-      wave('Captain Thistle and escorts', 60, 42, .62, 2.5, 10, 2, [g, r, b, g, g], 5, { boss: 'Captain Thistle', bossHP: 310 })
-    ]
-  },
-  {
-    name: 'Rumble Quarry', theme: 'quarry', tip: 'Bruiser slams are strongest against clusters. Ancient tunnel mouths alternate attacks from opposite sides.',
-    waves: [
-      wave('Opposite tunnel mouths', 60, 35, .62, 3.8, 6, 1, [g, g, r, g, b, g], 4, { formation: 'alternate' }),
-      wave('Tight armored squads', 77, 47, .66, 3.8, 7, 1, [g, b, g, s, g, r, g], 4, { formation: 'alternate' }),
-      wave('Split-pincer formations', 88, 55, .70, 3.8, 8, 2, [g, s, r, b, g, g], 4),
-      wave('Rush down the quarry slope', 108, 65, .74, 3.9, 9, 2, [r, r, g, b, s, g], 4, { terrain: 'downhill' }),
-      wave('Mallet Maw and bodyguards', 120, 82, .78, 4.0, 10, 2, [g, b, s, r, g, s], 4, { boss: 'Mallet Maw', bossHP: 1250 })
-    ]
-  },
-  {
-    name: 'Shiver Ridge', theme: 'frost', tip: 'Use Sniper to pierce the columns. Enemies slide faster on the icy outer approach.',
-    waves: [
-      wave('Scouts on icy lanes', 60, 47, .67, 1.9, 3, 2, [g, r, g, r, b, g], 4, { formation: 'lanes', terrain: 'ice' }),
-      wave('Long shield columns', 80, 58, .70, 2.0, 4, 2, [s, g, r, s, g, b], 4, { formation: 'lanes' }),
-      wave('Three flanks, sprinting scouts', 90, 68, .75, 2.1, 5, 3, [g, r, r, g, b, s], 4, { terrain: 'ice' }),
-      wave('Healers hide behind guards', 100, 83, .78, 2.0, 5, 2, [g, s, b, g, h, r], 4, { formation: 'lanes' }),
-      wave('King Coldfang and shield guard', 120, 97, .81, 2.1, 6, 3, [g, r, s, b, h], 4, { boss: 'King Coldfang', bossHP: 1900, terrain: 'ice' })
-    ]
-  },
-  {
-    name: 'Gloop Gulch', theme: 'swamp', tip: 'Poison cuts through the recovering mob. Stomp the splitters and their offspring before the gate.',
-    waves: [
-      wave('Rotating bog trails', 70, 58, .73, 4.1, 7, 2, [g, g, r, p, b], 4, { formation: 'sweep', terrain: 'mire' }),
-      wave('Runners and splitters', 90, 72, .78, 4.1, 9, 2, [r, p, g, r, p, b], 4, { formation: 'sweep' }),
-      wave('Healing convoys', 100, 82, .81, 4.1, 10, 2, [s, g, h, r, g, p], 4, { formation: 'lanes' }),
-      wave('Three swamp routes', 110, 102, .85, 4.1, 11, 3, [p, b, h, g, r, s], 4, { terrain: 'mire' }),
-      wave('Queen Gloop with budding blobs', 130, 120, .88, 4.0, 13, 3, [g, p, r, s, h, b], 4, { boss: 'Queen Gloop', bossHP: 5000 })
-    ]
-  },
-  {
-    name: 'Thunder Crags', theme: 'storm', tip: 'Lightning hops through close groups. Storm gusts drive enemies inward in pulses.',
-    waves: [
-      wave('Clumped storm scouts', 80, 70, .79, 4.2, 8, 2, [g, r, g, b, p], 4, { terrain: 'gusts' }),
-      wave('Alternating shield trains', 100, 88, .83, 4.2, 10, 1, [g, s, r, b, s, h], 4, { formation: 'alternate', terrain: 'gusts' }),
-      wave('Dense lightning targets', 120, 102, .87, 4.2, 12, 2, [g, g, r, p, s, h], 4),
-      wave('Attack from four directions', 132, 122, .91, 4.2, 12, 4, [g, r, b, s, h, p], 4, { terrain: 'gusts' }),
-      wave('Thunder Tusk and storm guards', 140, 142, .94, 4.2, 14, 3, [r, b, s, p, h, g], 4, { boss: 'Thunder Tusk', bossHP: 6800 })
-    ]
-  },
-  {
-    name: 'Mirage Flats', theme: 'dunes', tip: 'Predictable enemy lanes suit Trapper mines. Runners rush once they cross the outer dunes.',
-    waves: [
-      wave('Two fast dune lanes', 90, 82, .85, 4.3, 9, 2, [g, r, g, r, b, p], 4, { formation: 'lanes', terrain: 'downhill' }),
-      wave('False flank and rear attack', 110, 100, .89, 4.3, 11, 1, [g, r, s, p, b, h], 4, { formation: 'alternate' }),
-      wave('Deep columns of shields', 120, 120, .92, 4.3, 12, 2, [s, b, r, h, g, p], 4, { formation: 'lanes', terrain: 'downhill' }),
-      wave('Spiral rush around the fort', 140, 142, .97, 4.3, 14, 3, [r, g, p, s, r, h], 4, { formation: 'sweep', terrain: 'downhill' }),
-      wave('The Glass Burrower', 150, 166, 1, 4.3, 15, 3, [r, s, p, h, b, g], 4, { boss: 'Glass Burrower', bossHP: 9000 })
-    ]
-  },
-  {
-    name: 'Ember Crucible', theme: 'ember', tip: 'Link powerful warriors with Commander. Fast fire fronts reward unusual combinations and merges.',
-    waves: [
-      wave('Fire scouts build into a crossfire', 110, 75, .76, 2.2, 5, 2, [g, r, g, s, g, b, p], 4, { terrain: 'heat', ramp: true }),
-      wave('Fast escorts, heavy cores', 120, 115, .95, 4.4, 12, 2, [r, b, r, s, h, b, g], 4, { terrain: 'heat' }),
-      wave('Rush of regenerating mobs', 132, 140, 1, 4.4, 12, 3, [h, g, p, r, s, b], 4, { formation: 'sweep' }),
-      wave('Hungry splitters on four fronts', 150, 166, 1.04, 4.4, 15, 4, [p, g, r, p, s, h, b], 4, { terrain: 'heat' }),
-      wave('Furno and his furnace mob', 160, 190, 1.07, 4.4, 16, 4, [r, b, s, p, h, g], 4, { boss: 'Furno', bossHP: 11500, terrain: 'heat' })
-    ]
-  },
-  {
-    name: 'Eclipse Citadel', theme: 'eclipse', tip: 'Every threat returns. Merge toward breakthroughs and keep the pressure high to trigger Overdrive.',
-    waves: [
-      wave('Old enemies and eclipse scouts', 120, 83, .78, 2.2, 6, 2, [g, g, r, g, s, b, p, h], 4, { formation: 'sweep', ramp: true }),
-      wave('Pincer of shield champions', 130, 132, 1, 4.4, 13, 2, [s, r, b, s, p, h, g], 4, { formation: 'lanes', terrain: 'gusts' }),
-      wave('Every route under attack', 150, 158, 1.05, 4.4, 15, 4, [g, r, b, s, p, h], 4),
-      wave('Champion squads encircle the gate', 165, 184, 1.09, 4.4, 15, 3, [h, s, p, b, r, g], 4, { formation: 'sweep', terrain: 'gusts' }),
-      wave('The Eclipse Behemoth', 180, 218, 1.12, 4.4, 18, 4, [g, r, s, b, h, p], 4, { boss: 'Eclipse Behemoth', bossHP: 14800, terrain: 'heat' })
-    ]
-  }
+  { name: 'Sprout Outpost', theme: 'meadow', tip: 'Tap the Shooter and keep recruiting as the ranks rush in. Match warriors to grow stronger.',
+    count: 100, rankGrowth: 2.6, hp: 34, speed: .62, roster: [g, g, g, r, g], rows: 7, layout: 'arc', boss: 'Captain Thistle', bossHP: 1900 },
+  { name: 'Rumble Quarry', theme: 'quarry', tip: 'Bruiser slams through packed tunnel troops. Watch both flanks.',
+    count: 128, rankGrowth: 3.2, hp: 72, speed: .72, roster: [g, r, g, b, g, s], rows: 7, layout: 'pincer', boss: 'Mallet Maw', bossHP: 4100 },
+  { name: 'Shiver Ridge', theme: 'frost', tip: 'Sniper pierces the straight columns. Ice slows incoming packs.',
+    count: 142, rankGrowth: 3.2, hp: 98, speed: .76, roster: [g, r, s, g, b, g], rows: 7, layout: 'columns', terrain: 'ice', boss: 'King Coldfang', bossHP: 4100 },
+  { name: 'Gloop Gulch', theme: 'swamp', tip: 'Poison keeps pressure on the recovering mob. Wounded green blobs speed up.',
+    count: 152, rankGrowth: 2.2, hp: 92, speed: .78, roster: [g, p, g, h, r, b, s], rows: 8, layout: 'clusters', terrain: 'mire', boss: 'Queen Gloop', bossHP: 3400 },
+  { name: 'Thunder Crags', theme: 'storm', tip: 'Lightning hops through the tight storm squads. Gusts speed up advancing enemies.',
+    count: 166, rankGrowth: 1.95, hp: 112, speed: .81, roster: [g, r, s, p, g, h, b], rows: 8, layout: 'zigzag', terrain: 'gusts', boss: 'Thunder Tusk', bossHP: 3900 },
+  { name: 'Mirage Flats', theme: 'dunes', tip: 'Trapper mines suit the split dune routes. Runners rush over the inner sand.',
+    count: 176, hp: 121, speed: .84, roster: [g, r, g, s, b, p, h], rows: 8, layout: 'columns', terrain: 'downhill', boss: 'Glass Burrower', bossHP: 4100 },
+  { name: 'Ember Crucible', theme: 'ember', tip: 'Link powerful warriors with Commander. Fast fire fronts reward unusual combinations.',
+    count: 182, hp: 134, speed: .88, roster: [g, r, b, g, h, p, s], rows: 9, layout: 'pincer', terrain: 'heat', boss: 'Furno', bossHP: 4900 },
+  { name: 'Eclipse Citadel', theme: 'eclipse', tip: 'Every threat returns. Merge toward breakthroughs and keep the pressure high to trigger Overdrive.',
+    count: 200, hp: 132, speed: .72, roster: [g, r, b, s, g, h, p], rows: 10, layout: 'arc', terrain: 'gusts', boss: 'Eclipse Behemoth', bossHP: 4900 }
 ]
 
-export const maxEnemies = 110
+export const maxEnemies = Math.max(...bases.map(base => base.count))
 const TAU = Math.PI * 2
 const enemyTypes = {
   grunt:    { health: 1, speed: 1, size: .77, color: 0xf31323, damage: 1, reward: 1, armor: 0 },
@@ -98,70 +30,60 @@ const enemyTypes = {
   shield:   { health: 1.3, speed: .82, size: .88, color: 0x637bba, damage: 2, reward: 1.45, armor: .25 },
   splitter: { health: 1.05, speed: .94, size: .92, color: 0x96a83f, damage: 2, reward: 1.25, armor: 0 },
   healer:   { health: .8, speed: .83, size: .83, color: 0xd951c5, damage: 1, reward: 1.6, armor: 0 },
-  boss:     { health: 10, speed: .58, size: 2.05, color: 0xb40026, damage: 18, reward: 10, armor: .08 }
+  boss:     { health: 10, speed: .58, size: 2.05, color: 0xb40026, damage: 8, reward: 10, armor: .08 }
 }
 
-function enemy(wave, kind, angle, dist, veteran = true) {
+// +z is the recruiting entrance; all ranks leave that wedge clear.
+const arcStart = Math.PI / 2 + .76
+const arcWidth = TAU - 1.52
+function formationAngle(layout, index, length, row) {
+  let t = (index + .5 + (row % 2 ? .24 : -.24)) / length
+  if (layout === 'pincer') t = t < .5 ? t * .70 : .65 + (t - .5) * .70
+  if (layout === 'clusters') {
+    const cluster = Math.floor(t * 3)
+    t = cluster / 3 + (t * 3 - cluster) * .235 + .05
+  }
+  if (layout === 'zigzag') t = .05 + t * .9 + Math.sin(row * Math.PI / 2) * .035
+  return arcStart + arcWidth * t
+}
+
+function enemy(base, kind, angle, dist, row, veteran, index) {
   const type = enemyTypes[kind]
-  // The weakest returning grunts remain recognizable in later battles.
+  // Old grunts return at their original health alongside hardened troops.
   const returning = kind === g && !veteran
-  const total = kind === 'boss' ? wave.bossHP : Math.round((returning ? 24 : wave.hp) * type.health)
+  // Reinforcements harden as the army advances; the first line is quick to
+  // defeat, so even an initially weak shooter can earn more recruits.
+  const growth = base.rankGrowth ?? 1.65
+  const strength = .55 + growth * row / (base.rows - 1)
+  const hp = kind === 'boss' ? base.bossHP : Math.round((returning ? 26 : base.hp * strength) * type.health)
   return {
-    kind, x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, dist, angle,
-    hp: total, total, size: type.size, color: type.color,
-    speed: (returning ? .5 : wave.speed) * type.speed, damage: type.damage,
-    reward: Math.round(wave.reward * type.reward), armor: type.armor,
+    id: index, kind, x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, dist, angle,
+    hp, total: hp, size: type.size, color: type.color,
+    speed: (returning ? .54 : base.speed) * type.speed * (.86 + .24 * row / (base.rows - 1)), damage: type.damage,
+    reward: Math.round(4 * type.reward), armor: type.armor,
+    charging: row === 0, group: row,
     age: 0, slow: 0, slowFactor: .4, freeze: 0, poison: 0, hit: 0,
-    attack: .32, heal: .9, terrain: wave.terrain,
-    ...(kind === 'boss' ? { name: wave.boss } : {})
+    attack: .32, heal: .9, terrain: base.terrain,
+    ...(kind === 'boss' ? { name: base.boss } : {})
   }
 }
 
-function spawnPack(game, wave) {
-  const packet = Math.floor(game.spawned / wave.pack)
-  let side = Math.random() * TAU
-  if (wave.formation === 'fixed') {
-    const unit = game.slots.findIndex(Boolean)
-    side = game.angle + Math.max(0, unit) * TAU / game.slots.length
-  } else if (wave.formation === 'alternate') {
-    side = (packet % 2) * Math.PI
-  } else if (wave.formation === 'lanes') {
-    side = Math.PI / 3
-  } else if (wave.formation === 'sweep') {
-    side = packet * .62
-  }
-  const count = Math.min(wave.pack, wave.count - game.spawned, maxEnemies - game.enemies.length)
-  for (let i = 0; i < count; i++) {
-    const index = game.spawned++
-    const boss = wave.boss && game.spawned === wave.count
-    const kind = boss ? 'boss' : wave.roster[index % wave.roster.length]
-    const rank = Math.floor(i / wave.fronts)
-    const angle = side + (i % wave.fronts) * TAU / wave.fronts + rank * (wave.formation === 'lanes' ? .025 : .15)
-    const dist = 8.77 + (rank % 4) * .31 + Math.random() * .16
-    const foe = enemy(wave, kind, angle, dist, game.base === 1 || index % 5 !== 0)
-    if (wave.ramp && index < 35) {
-      const strength = .4 + .6 * index / 35
-      foe.hp = foe.total = Math.max(12, Math.round(foe.total * strength))
-      foe.speed *= .7 + .3 * index / 35
+export function createArmy(baseNumber) {
+  const base = bases[baseNumber - 1]
+  const army = []
+  const perRow = Math.ceil(base.count / base.rows)
+  for (let row = 0; row < base.rows; row++) {
+    const length = Math.min(perRow, base.count - army.length)
+    for (let i = 0; i < length; i++) {
+      const index = army.length
+      const boss = row === base.rows - 1 && i === Math.floor(length / 2)
+      const kind = boss ? 'boss' : row === 0 && i % 4 !== 3 ? g : base.roster[index % base.roster.length]
+      const angle = formationAngle(base.layout, i, length, row)
+      const dist = 7.1 + 2.72 * row / (base.rows - 1)
+      army.push(enemy(base, kind, angle, dist, row, baseNumber === 1 || index % 5 !== 0, index))
     }
-    game.enemies.push(foe)
   }
-}
-
-export function onDefeat(game, foe) {
-  if (foe.kind !== p) return
-  for (const offset of [-.09, .09]) {
-    if (game.enemies.length >= maxEnemies) break
-    const angle = foe.angle + offset
-    const dist = Math.max(2, foe.dist + .16)
-    const total = Math.max(6, Math.round(foe.total * .28))
-    game.enemies.push({
-      ...foe, kind: g, x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, angle, dist,
-      hp: total, total, size: .43, speed: foe.speed * 1.25, damage: 1, reward: 2,
-      armor: 0, slow: 0, slowFactor: .4, freeze: 0, poison: 0, hit: 0, age: 0, attack: .65,
-      chill: 0, poisonTick: 0, poisonDps: 0, lastType: undefined
-    })
-  }
+  return army
 }
 
 function terrainSpeed(foe) {
@@ -180,26 +102,42 @@ function healNearby(game, healer, dt) {
   if (healer.heal > 0) return
   healer.heal += 1.4
   for (const other of game.enemies) {
-    if (other === healer || other.hp <= 0 || other.hp >= other.total) continue
-    if ((other.x - healer.x) ** 2 + (other.z - healer.z) ** 2 <= 2.25) {
-      other.hp = Math.min(other.total, other.hp + healer.total * .12)
-    }
+    if (!other.charging || other === healer || other.hp <= 0 || other.hp >= other.total) continue
+    if ((other.x - healer.x) ** 2 + (other.z - healer.z) ** 2 <= 2.25) other.hp = Math.min(other.total, other.hp + healer.total * .12)
   }
 }
 
-export function advanceWave(game, dt, effects = () => {}) {
-  const wave = bases[game.base - 1].waves[game.wave - 1]
-  game.cooldown -= dt
-  if (game.cooldown <= 0 && game.spawned < wave.count && game.enemies.length < maxEnemies) {
-    spawnPack(game, wave)
-    game.cooldown = Math.max(0, game.cooldown + wave.gap)
+function releaseNextGroup(army) {
+  let charging = 0, nextGroup = Infinity, nextSize = 0
+  for (const foe of army) {
+    if (foe.hp <= 0) continue
+    if (foe.charging) charging++
+    else if (foe.group < nextGroup) { nextGroup = foe.group; nextSize = 1 }
+    else if (foe.group === nextGroup) nextSize++
   }
+  if (charging > Math.max(2, Math.floor(nextSize * .27)) || !nextSize) return
+  for (const foe of army) if (foe.group === nextGroup) foe.charging = true
+}
+
+export function advanceWave(game, dt, effects = () => {}) {
+  releaseNextGroup(game.enemies)
+  // The reserve ranks march slowly behind the rushing fronts. A movable inner
+  // boundary keeps waiting rows spaced apart as each group leaves the army.
+  const frontGroup = game.enemies.reduce((lowest, foe) => foe.charging === false ? Math.min(lowest, foe.group) : lowest, Infinity) - 1
   for (const foe of game.enemies) {
     if (foe.hp <= 0) continue
+    if (foe.charging === false) {
+      const boundary = 5.8 + .42 * (foe.group - frontGroup)
+      foe.dist = Math.max(boundary, foe.dist - dt * .12)
+      foe.x = Math.cos(foe.angle) * foe.dist
+      foe.z = Math.sin(foe.angle) * foe.dist
+      continue
+    }
     foe.age += dt
     const stop = 1.32 + foe.size * .28
     const slow = foe.freeze > 0 ? 0 : foe.slow > 0 ? foe.slowFactor : 1
-    const speed = terrainSpeed(foe) * (foe.kind === r && foe.age % 3 < .65 ? 1.35 : 1)
+    const surge = foe.kind === r && foe.age % 3 < .65 || foe.kind === p && foe.hp < foe.total / 2
+    const speed = terrainSpeed(foe) * (surge ? 1.35 : 1)
     foe.dist = Math.max(stop, foe.dist - dt * foe.speed * slow * speed)
     foe.x = Math.cos(foe.angle) * foe.dist
     foe.z = Math.sin(foe.angle) * foe.dist
@@ -212,15 +150,8 @@ export function advanceWave(game, dt, effects = () => {}) {
         game.hp -= damage
         game.damageTaken += damage
         effects('hurt', foe)
-        if (!game.hp) {
-          game.phase = 'lost'
-          return
-        }
+        if (!game.hp) { game.phase = 'lost'; return }
       }
     }
   }
 }
-
-
-
-

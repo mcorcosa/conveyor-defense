@@ -205,8 +205,8 @@ function landscape(b, base) {
     return list[Math.floor(random() * list.length)]
   }
   origin()
-  put(t.ground, 0, -.26, 0, 100, .45, 100)
-  put(t.clearing, 0, -.09, 0, 17.8, .14, 17.8, 0, 0, 0, 'disk')
+  put(t.ground, 0, -.26, 0, 240, .45, 240)
+  put(t.clearing, 0, -.09, 0, 22.8, .14, 22.8, 0, 0, 0, 'disk')
   put(t.center, 0, -.05, 0, 14.5, .09, 14.5, 0, 0, 0, 'disk')
   for (let i = 0; i < 460; i++) {
     const a = random() * TAU
@@ -228,7 +228,8 @@ function landscape(b, base) {
   }
   for (let i = 0; i < 130; i++) {
     const a = i * 2.4
-    const r = 10.1 + random() ** 1.1 * 8.5
+    const r = 12.8 + random() ** 1.1 * 8.5
+    if (Math.sin(a) > .84) continue
     origin(Math.cos(a) * r, 0, Math.sin(a) * r, a, .65 + random() * .75)
     if (i % 4 === 0) {
       put(t.rock, 0, .35, 0, 1.45, .92, 1.26, .2, 0, 0, 'rock')
@@ -238,7 +239,8 @@ function landscape(b, base) {
   // Low peripheral props give each arena its own approach without masking the swarm.
   for (let i = 0; i < 35; i++) {
     const a = i * TAU / 35 + .5 * random()
-    const r = 9.2 + random() * 1.6
+    const r = 11.6 + random() * 1.6
+    if (Math.cos(a) > .84) continue
     origin(Math.sin(a) * r, 0, Math.cos(a) * r, a, .5 + random() * .5)
     put(t.rock, 0, .15, 0, 1.21, .35, .66, .11, 0, 0, 'rock')
     if (base === 3) put(0x9a9b70, .29, .15, .23, .73, .32, .63, 0, 0, 0, 'disk')
@@ -256,7 +258,7 @@ function landscape(b, base) {
   flush()
 }
 
-function warrior(b, unit, pos, time, lift, size = 1, floor = .39) {
+function warrior(b, unit, pos, time, lift, size = 1, floor = .39, posePitch = 0) {
   const { put, origin } = b
   const { type, level } = unit
   const kick = unit.kick || 0
@@ -267,7 +269,7 @@ function warrior(b, unit, pos, time, lift, size = 1, floor = .39) {
   const tier = level >= 7 ? 3 : level >= 5 ? 2 : level >= 3 ? 1 : 0
   const yaw = unit.aim ?? Math.sin(pos.angle) * .34 + .14
   const bounce = .04 * Math.sin(time * 4 + pos.angle * 4)
-  origin(pos.x, floor + bounce * size + lift, pos.z, yaw, (.93 + level * .064) * size, kick * .10)
+  origin(pos.x, floor + bounce * size + lift, pos.z, yaw, (.93 + level * .064) * size, kick * .10, posePitch)
   for (const side of [-1, 1]) {
     put(teamNavy, side * .2, .16, 0, .34, .35, .44)
     put(teamWhite, side * .46, .76, .07, .29, .45, .4)
@@ -389,15 +391,24 @@ function warrior(b, unit, pos, time, lift, size = 1, floor = .39) {
   }
 }
 
-function monster(b, unit, time) {
+function monster(b, unit, time, active, death) {
   const { put, origin } = b
   const kind = unit.kind || (unit.size > 1.6 ? 'boss' : unit.size > .95 ? 'brute' : unit.size < .68 ? 'runner' : 'grunt')
-  const stride = unit.freeze > 0 ? 0 : Math.sin(time * (unit.slow ? 5 : 12) + unit.angle * 4)
+  const marching = active && unit.charging !== false
+  const stride = unit.freeze > 0 ? 0 : Math.sin(time * (marching ? unit.charging ? 18 : unit.slow ? 5 : 12 : 3) + unit.angle * 4) * (marching ? 1 : .22)
   const color = unit.hit ? 0xffa05b : hostileColors[kind]
   const horn = 0x492033
   const step = Math.max(0, Math.min(.34, 1.3 - Math.abs(unit.dist - radius)))
-  origin(unit.x, .06 + step + Math.abs(stride) * .11, unit.z, -Math.PI / 2 - unit.angle,
-    unit.size || .77, stride * .11)
+  const t = death ? Math.min(1, death.age / .36) : 0
+  const hasReserveScale = !death && kind !== 'boss' && unit.group !== 0 &&
+    typeof unit.charging === 'boolean' && Number.isFinite(unit.age)
+  const growth = hasReserveScale && unit.charging ? Math.max(0, Math.min(1, unit.age / .20)) : 0
+  const reserveScale = hasReserveScale ? .73 + .27 * (1 - (1 - growth) ** 2) : 1
+  const jump = Math.sin(t * Math.PI) * .92
+  const hop = death ? t * (1.1 + (unit.size || .77) * .35) : 0
+  origin(unit.x + Math.cos(unit.angle) * hop, .06 + step + Math.abs(stride) * .11 + jump,
+    unit.z + Math.sin(unit.angle) * hop, -Math.PI / 2 - unit.angle,
+    (unit.size || .77) * reserveScale * (death ? 1 - .38 * t : 1), stride * .11 + t * 2.8, unit.charging && !death ? -.18 : jump * -.35)
   const runner = kind === 'runner'
   const heavy = kind === 'brute' || kind === 'boss'
   const width = runner ? .61 : heavy ? 1.12 : .91
@@ -466,6 +477,13 @@ function monster(b, unit, time) {
     for (const side of [-1, 1]) put(0xc9f2ff, side * .42, .24, -.05, .26, unit.freeze > 0 ? .72 : .34, .28, side * .3, 0, 0, 'horn')
     if (unit.freeze > 0) put(0x95d7ee, 0, .43, .39, .69, .28, .19, -.15)
   }
+  if (unit.charging && !death) {
+    const glow = Math.sin(time * 17 + unit.angle) > 0 ? 0xffe6a3 : 0xffa35a
+    for (const side of [-1, 1]) {
+      put(0x56303a, side * .53, 1.53, -.13, .22, .45, .22, -side * .46)
+      put(glow, side * .53, 1.58, -.13, .15, .31, .26, -side * .46)
+    }
+  }
 }
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
@@ -501,28 +519,39 @@ export function createStage(canvas) {
   // Reuse these pools throughout the campaign.
   const moving = batch(scene, { box: maxEnemies * 18 + 6150, horn: maxEnemies * 10 + 630, ring: 80,
     rock: maxEnemies * 6 + 700, crown: maxEnemies + 62, disk: 690 }, true)
+  // The recruitment area uses the same warrior geometry and a separate, screen-space camera.
+  const shopScene = new THREE.Scene()
+  const shopCamera = new THREE.OrthographicCamera(0, 1, 1, 0, .1, 2000)
+  shopCamera.position.set(0, 0, 1000)
+  shopCamera.lookAt(0, 0, 0)
+  const shopSun = new THREE.DirectionalLight(0xffefd7, 2.45)
+  shopSun.position.set(-120, 200, 260)
+  shopScene.add(shopSun, new THREE.HemisphereLight(0xf4f8ff, 0xb9ccf9, 2.05))
+  const shop = batch(shopScene, { box: 1100, horn: 120, rock: 100, crown: 45, disk: 160 }, true)
   const { put, origin } = moving
   let scale, centerX, centerY, baseScale, midline
-  let zoom = 1
   const phi = .92
   const sin = Math.sin(phi), cos = Math.cos(phi)
   const project = (x, y, z) => ({ x: centerX + x * scale, y: centerY + (z * sin - y * cos) * scale })
   function frame() {
     const w = canvas.clientWidth, h = canvas.clientHeight
-    scale = baseScale * zoom
+    scale = baseScale
     centerX = w / 2
-    centerY = midline + scale * .64
+    centerY = midline + scale * 1.80
     Object.assign(camera, { left: -w / (2 * scale), right: w / (2 * scale), top: centerY / scale, bottom: (centerY - h) / scale })
     camera.updateProjectionMatrix()
   }
   function resize(top, bottom) {
     const w = canvas.clientWidth, h = canvas.clientHeight
-    baseScale = Math.min(w / 16.65, (bottom - top) / 12.85)
+    // Keep the entire radius-ten formation and tall rear bosses inside play bounds from frame one.
+    baseScale = Math.max(.1, Math.min(w / 22.8, (bottom - top) / 18.6))
     midline = (top + bottom) / 2
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
     renderer.setSize(w, h, false)
     camera.position.set(0, sin * 38, cos * 38)
     camera.lookAt(0, 0, 0)
+    Object.assign(shopCamera, { right: w, top: h })
+    shopCamera.updateProjectionMatrix()
     frame()
   }
   function slotAt(game, x, y, grab) {
@@ -544,6 +573,9 @@ export function createStage(canvas) {
   const pulses = []
   const leaps = new Map()
   const transfers = []
+  const recruits = []
+  const laneAdvances = [-Infinity, -Infinity, -Infinity]
+  const deaths = []
   let visualTime = 0
   let nextLanding = 0
   let effectSeed = 14392
@@ -556,16 +588,50 @@ export function createStage(canvas) {
     if (leaps.size >= 32) leaps.delete(leaps.keys().next().value)
     leaps.set(unit, .52)
   }
+  function bindRecruit(flight, recruit) {
+    flight.recruit = recruit
+    recruit.boarded = true
+    const delay = Math.max(0, recruit.end - flight.start)
+    if (!delay) return
+    const index = transfers.indexOf(flight)
+    for (let i = index; i < transfers.length; i++) {
+      transfers[i].start += delay
+      transfers[i].end += delay
+    }
+    nextLanding += delay
+  }
   function impact(event, pos, unit, target) {
     if (event === 'hit') return
+    if (event === 'recruit') {
+      if (!Number.isInteger(target) || target < 0 || target > 2 || !classes[unit?.type]) return
+      if (recruits.length >= 12) recruits.shift()
+      const previous = recruits.at(-1)
+      const start = previous?.card === target ? Math.min(visualTime + .32, Math.max(visualTime, previous.start + .055)) : visualTime
+      const recruit = { card: target, type: unit.type, src: { x: pos.x, y: pos.y }, start, end: start + .28, boarded: false }
+      recruits.push(recruit)
+      laneAdvances[target] = visualTime
+      const alreadyBoarded = transfers.find(flight => flight.event === 'board' && !flight.recruit &&
+        flight.issued === visualTime && flight.unit.type === recruit.type)
+      if (alreadyBoarded) bindRecruit(alreadyBoarded, recruit)
+      return
+    }
+    if (event === 'kill' && deaths.length < 20 && Number.isFinite(pos.angle)) {
+      deaths.push({ unit: { ...pos, hit: 0, charging: false }, age: 0 })
+      return
+    }
     if (event === 'board' || event === 'link') {
       const source = event === 'board' ? queuePosition(0) : pos
       const destination = event === 'board' ? pos : target
       const duration = event === 'board' ? .31 : .39
       nextLanding = Math.max(visualTime + duration, Math.min(nextLanding + .12, visualTime + 1.04))
       if (transfers.length >= 16) transfers.shift()
-      transfers.push({ event, source: { x: source.x, z: source.z }, destination: { x: destination.x, z: destination.z },
-        unit, issued: visualTime, start: nextLanding - duration, end: nextLanding })
+      const flight = { event, source: { x: source.x, z: source.z }, destination: { x: destination.x, z: destination.z },
+        unit, issued: visualTime, start: nextLanding - duration, end: nextLanding }
+      transfers.push(flight)
+      if (event === 'board') {
+        const recruit = recruits.find(recruit => !recruit.boarded && recruit.type === unit.type && recruit.end > visualTime)
+        if (recruit) bindRecruit(flight, recruit)
+      }
       return
     }
     if (event === 'shot') {
@@ -592,7 +658,7 @@ export function createStage(canvas) {
     debris(event, pos, unit)
   }
   function debris(event, pos, unit) {
-    const count = event === 'merge' ? 12 : event === 'kill' ? 3 : 5
+    const count = event === 'merge' ? 18 : event === 'kill' ? 3 : 5
     for (let i = 0; i < count; i++) {
       let color = 0xffed36
       if (event === 'kill') color = [pos.color, 0xffbd3d, 0x751533][i]
@@ -612,7 +678,7 @@ export function createStage(canvas) {
   function queuePosition(i) {
     return { x: i * 1.43 + (i ? .12 : 0), z: radius + 1.20 + i * .36, angle: Math.PI / 2 }
   }
-  function drawDock(game, time) {
+  function drawDock(game, time, lanes) {
     origin()
     const active = Boolean(game.queue?.length || transfers.length)
     // The ramp begins beyond the outer track edge and bridges the two fixed supports.
@@ -634,12 +700,82 @@ export function createStage(canvas) {
       put(0xc49354, x, .61, radius + 1.27, .29, .10, .41, 0, 0, -side * .42)
       if (active && Math.sin(time * 8 + side * .8) > 0) put(0xffe1a1, x, .67, radius + 1.27, .26, .07, .35, 0, 0, -side * .42)
     }
+    const arriving = new Set(queuedRecruits(game, lanes).values())
     for (let i = 0; i < Math.min(3, game.queue?.length || 0); i++) {
       const type = game.queue[i]
-      if (!classes[type]) continue
+      if (!classes[type] || arriving.has(i)) continue
       const pos = queuePosition(i)
       warrior(moving, { type, level: 1, aim: Math.PI + .35 }, pos, time, 0, .56, i === 0 ? .27 : .09)
     }
+  }
+  function queuedRecruits(game, lanes) {
+    const result = new Map()
+    const taken = new Set()
+    for (const recruit of recruits.slice().reverse()) {
+      if (recruit.boarded || recruit.end <= visualTime || !validLane(lanes?.[recruit.card])) continue
+      for (let i = (game.queue?.length || 0) - 1; i >= 0; i--) {
+        if (game.queue[i] !== recruit.type || taken.has(i)) continue
+        result.set(recruit, i)
+        taken.add(i)
+        break
+      }
+    }
+    return result
+  }
+  const validLane = lane => lane && [lane.x, lane.y, lane.width, lane.height].every(Number.isFinite) && lane.width > 0 && lane.height > 0
+  const modelHeights = [2.30, 2.46, 2.60, 2.34, 2.40, 2.94, 2.40, 3.04]
+  function lanePose(lane, type, row) {
+    const height = lane.height * [.43, .29, .26][row]
+    return { x: lane.x + lane.width * .5, y: lane.y + lane.height * [.43, .72, .985][row],
+      size: Math.min(lane.width / 2.48, height / (modelHeights[type] || 2.7)) * .90 }
+  }
+  function drawShop(game, time, lanes) {
+    shop.clear()
+    const height = canvas.clientHeight
+    for (let card = 0; card < 3; card++) {
+      const lane = lanes?.[card]
+      const column = game.columns?.[card]
+      if (!validLane(lane) || !Array.isArray(column)) continue
+      const t = Math.min(1, Math.max(0, (visualTime - laneAdvances[card]) / .20))
+      const p = 1 - (1 - t) ** 2
+      for (let row = 0; row < Math.min(column.length, 3); row++) {
+        const type = column[row]
+        if (!classes[type]) continue
+        const end = lanePose(lane, type, row)
+        const begin = row < 2 ? lanePose(lane, type, row + 1) : { ...end, size: end.size * .18 }
+        const size = begin.size + (end.size - begin.size) * p
+        const y = begin.y + (end.y - begin.y) * p
+        warrior(shop, { type, level: 1, aim: .12 }, { x: end.x - size * .14, z: 0, angle: card + row },
+          time, 0, size, height - y, .20)
+      }
+    }
+    const queueIndices = queuedRecruits(game, lanes)
+    for (let i = recruits.length - 1; i >= 0; i--) {
+      const recruit = recruits[i]
+      const t = (visualTime - recruit.start) / (recruit.end - recruit.start)
+      if (t >= 1 || (!recruit.boarded && !queueIndices.has(recruit))) {
+        recruits.splice(i, 1)
+        continue
+      }
+      if (t < 0 || !validLane(lanes?.[recruit.card])) continue
+      const start = lanePose(lanes[recruit.card], recruit.type, 0)
+      const index = queueIndices.get(recruit) || 0
+      const queue = queuePosition(index)
+      const gate = project(queue.x, index === 0 ? .27 : .09, queue.z)
+      const p = t * t * (3 - 2 * t)
+      const size = start.size + (.56 * scale - start.size) * p
+      const x = start.x + (gate.x - start.x) * p
+      const y = start.y + (gate.y - start.y) * p
+      const hop = Math.sin(t * Math.PI) * Math.min(36, 12 + Math.abs(start.y - gate.y) * .17)
+      warrior(shop, { type: recruit.type, level: 1, aim: .12 + Math.max(0, (t - .55) / .45) * Math.PI },
+        { x: x - size * .14 * (1 - p), z: 100, angle: recruit.card }, time, hop, size, height - y, .20)
+    }
+    shop.flush()
+    if (!Array.isArray(lanes) || !lanes.some(validLane)) return
+    renderer.autoClear = false
+    renderer.clearDepth()
+    renderer.render(shopScene, shopCamera)
+    renderer.autoClear = true
   }
   function drawTransfers(game, time) {
     const hidden = new Set()
@@ -759,13 +895,8 @@ export function createStage(canvas) {
       }
     }
   }
-  function draw(game, time, dt, drag, offer, selectedUnit) {
+  function draw(game, time, dt, drag, offer, selectedUnit, lanes) {
     setBase(Math.max(0, Math.min(themes.length - 1, (game.base || 1) - 1)))
-    const targetZoom = game.phase === 'prep' ? 1 : .82
-    if (Math.abs(zoom - targetZoom) > .001 && !drag) {
-      zoom += (targetZoom - zoom) * Math.min(dt * 5, 1)
-      frame()
-    }
     moving.clear()
     visualTime += dt
     for (const [unit, remaining] of leaps) {
@@ -773,7 +904,7 @@ export function createStage(canvas) {
       else leaps.set(unit, remaining - dt)
     }
     const { hidden, pending } = drawTransfers(game, time)
-    drawDock(game, time)
+    drawDock(game, time, lanes)
     beltMotion(game)
     game.slots.forEach((unit, i) => {
       const pos = slotPosition(game, i)
@@ -823,7 +954,17 @@ export function createStage(canvas) {
       }
     })
     if (game.overdrive > 0) overdriveFort(time)
-    for (const foe of game.enemies) monster(moving, foe, time)
+    for (const foe of game.enemies) monster(moving, foe, time, game.phase === 'battle')
+    for (let i = deaths.length - 1; i >= 0; i--) {
+      const death = deaths[i]
+      death.age += dt
+      if (death.age >= .36) {
+        debris('kill', death.unit)
+        deaths.splice(i, 1)
+      } else {
+        monster(moving, death.unit, time, true, death)
+      }
+    }
     const mines = new Set(game.mines || [])
     for (const mine of mines) mineModel(mine, time)
     if (game.phase === 'battle' && mines.size < 48) {
@@ -910,10 +1051,12 @@ export function createStage(canvas) {
     }
     moving.flush()
     renderer.render(scene, camera)
+    drawShop(game, time, lanes)
   }
   function reset() {
     particles.length = pulses.length = 0
-    transfers.length = 0
+    transfers.length = recruits.length = deaths.length = 0
+    laneAdvances.fill(-Infinity)
     visualTime = nextLanding = 0
     effectSeed = 14392
     leaps.clear()

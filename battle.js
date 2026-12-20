@@ -1,12 +1,11 @@
-import { bases, advanceWave, onDefeat, maxEnemies } from './levels.js'
+import { createArmy, advanceWave, maxEnemies } from './levels.js'
 
 export { maxEnemies }
 export const TAU = Math.PI * 2
 export const radius = 4.65
-export const price = 20
+export const maxCharges = 5
 export const queueLimit = 3
 export const maxLevel = 7
-export const totalWaves = 5
 export const classes = [
   { name: 'Shooter', color: '#ffcd20', dark: '#b57207', rate: .48, damage: 10, range: 8.74 },
   { name: 'Bruiser', color: '#b465ff', dark: '#6934ba', rate: 1.15, damage: 24, range: 3.5 },
@@ -29,6 +28,8 @@ const coneHalfAngle = Math.PI / 7
 const overdriveDuration = 8
 const overdriveDamage = .25
 const overdriveSpeed = .45
+const chargeRate = .36
+const killCharge = .12
 const station = { x: 0, z: radius, angle: Math.PI / 2 }
 export const maxBeltSpeed = 2.4
 const coastDuration = .45
@@ -175,32 +176,46 @@ function updateBonuses(game) {
     unit.commanderBuff = (nearby[0] || 0) + (nearby[1] || 0) * .5 + (nearby[2] || 0) * .25
   })
 }
-export function newGame({ base = 1, loadout = [0, 2, 1], bonusCoins = 0, damageBonus = 0, bonusHP = 0 } = {}) {
-  const deck = base === 1 ? [0] : [...new Set(loadout.filter(type => Number.isInteger(type) && type in classes))].slice(0, 3)
-  if (!deck.some(type => type !== 7)) deck.unshift(0)
-  const maxHP = 100 + bonusHP
-  return {
-    base, phase: 'prep', wave: 0, hp: maxHP, maxHP, coins: 60 + bonusCoins, kills: 0,
-    slots: Array(12).fill(null), offers: [...deck], loadout: deck, enemies: [], mines: [], angle: 0,
-    direction: 1, queue: [], beltSpeed: .85, draggingBelt: false,
-    spawned: 0, cooldown: 0, damageBonus, style: 0, overdrive: 0, overdrives: 0,
-    merges: 0, peakLevel: 0, damageTaken: 0, inactivity: 0, combo: 0, comboTime: 0
-  }
+function offerRandom(stream) {
+  stream.state = (stream.state + 0x6d2b79f5) >>> 0
+  let value = stream.state
+  value = Math.imul(value ^ (value >>> 15), value | 1)
+  value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
+  return ((value ^ (value >>> 14)) >>> 0) / 4294967296
 }
-export function startWave(game) {
-  if (game.phase !== 'prep' || (!game.slots.some(unit => unit && unit.type !== 7) && !game.queue.some(type => type !== 7))) return
-  game.wave++
-  game.spawned = 0
-  game.cooldown = 0
-  game.inactivity = 0
-  game.phase = 'battle'
-  if (!game.draggingBelt && Math.abs(game.beltSpeed) <= .85) game.beltSpeed = game.direction * normalSpeed(game)
-  for (const unit of game.slots) {
-    if (!unit) continue
-    unit.reload = .1
-    unit.burstRemaining = 0
-    unit.burstDelay = 0
-    unit.burstTarget = null
+function nextOffer(deck, stream) {
+  if (!stream.bag.length) {
+    stream.bag = [...deck]
+    for (let i = stream.bag.length - 1; i > 0; i--) {
+      const j = Math.floor(offerRandom(stream) * (i + 1))
+      ;[stream.bag[i], stream.bag[j]] = [stream.bag[j], stream.bag[i]]
+    }
+  }
+  return stream.bag.pop()
+}
+function columnDeck(deck, column) {
+  return column === 0 && deck.includes(7) ? deck.filter(type => type !== 7) : deck
+}
+export function newGame({ base = 1, loadout = [0, 2, 1], bonusCoins = 0, damageBonus = 0, bonusHP = 0,
+  seed = Math.floor(Math.random() * 4294967296) } = {}) {
+  const deck = base === 1 ? [0, 2] : [...new Set(loadout.filter(type => Number.isInteger(type) && type in classes))].slice(0, 3)
+  if (!deck.some(type => type !== 7)) deck.unshift(0)
+  const firstAttacker = deck.find(type => type !== 7)
+  const frontTypes = [firstAttacker, ...deck.filter(type => type !== firstAttacker)]
+  const offerStreams = Array.from({ length: 3 }, (_, i) => ({ state: (seed + Math.imul(i + 1, 0x9e3779b9)) >>> 0, bag: [] }))
+  const columns = offerStreams.map((stream, i) => {
+    const pool = columnDeck(deck, i)
+    return [base === 1 ? 0 : frontTypes[i % frontTypes.length], nextOffer(pool, stream), nextOffer(pool, stream)]
+  })
+  const maxHP = 100 + bonusHP
+  const enemies = createArmy(base)
+  return {
+    base, seed: seed >>> 0, phase: 'prep', hp: maxHP, maxHP, charges: Math.min(maxCharges, Math.max(0, 3 + bonusCoins / 20)), kills: 0,
+    totalEnemies: enemies.length, elapsed: 0, slots: Array(12).fill(null), columns, offers: columns.map(column => column[0]),
+    loadout: deck, offerStreams, enemies, mines: [], angle: station.angle - .025,
+    direction: 1, queue: [], beltSpeed: .85, draggingBelt: false,
+    damageBonus, style: 0, overdrive: 0, overdrives: 0,
+    merges: 0, peakLevel: 0, damageTaken: 0, inactivity: 0, combo: 0, comboTime: 0
   }
 }
 export function match(a, b) {
@@ -208,6 +223,12 @@ export function match(a, b) {
 }
 function distanceSq(a, b) {
   return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
+}
+function activeFoe(foe) {
+  return foe.hp > 0 && foe.charging !== false
+}
+function gainCharge(game, amount) {
+  game.charges = Math.min(maxCharges, game.charges + amount)
 }
 function addStyle(game, amount) {
   game.inactivity = 0
@@ -220,7 +241,7 @@ function addStyle(game, amount) {
   updateBonuses(game)
 }
 function combatStyleGain(game, amount) {
-  const scale = game.base === 1 ? 1 : 1 - Math.min(.45, .05 * (game.base - 1) + .035 * (game.wave - 1))
+  const scale = game.base === 1 ? 1 : 1 - Math.min(.45, .05 * (game.base - 1))
   addStyle(game, amount * scale)
 }
 function mergeAt(game, target, effects, pos = slotPosition(game, target)) {
@@ -232,7 +253,7 @@ function mergeAt(game, target, effects, pos = slotPosition(game, target)) {
   if (game.phase === 'battle') addStyle(game, 12 + unit.level * 2)
   for (let i = 0, count = game.enemies.length; i < count; i++) {
     const foe = game.enemies[i]
-    if (distanceSq(pos, foe) <= reach(unit) ** 2) {
+    if (activeFoe(foe) && distanceSq(pos, foe) <= reach(unit) ** 2) {
       hit(game, foe, mergeDamage(unit), unit.type, effects, false, true)
     }
   }
@@ -244,31 +265,71 @@ function canEventuallyBoard(game, type) {
   if (game.slots.some(unit => !unit || match(unit, { type, level: 1 }))) return true
   return game.slots.some((unit, index) => game.slots.some((other, otherIndex) => index !== otherIndex && match(unit, other)))
 }
+function canPairBoard(game, type) {
+  return game.slots.every(Boolean) && game.slots.some(unit => unit.type === type && unit.level === 2)
+}
+function canRecruitType(game, type) {
+  return canEventuallyBoard(game, type) || canPairBoard(game, type)
+}
+function waitingForPair(game) {
+  const type = game.queue[0]
+  return type !== undefined && !canEventuallyBoard(game, type) && canPairBoard(game, type)
+}
 function refundImpossibleHeads(game) {
-  while (game.queue.length && !canEventuallyBoard(game, game.queue[0])) {
+  while (game.queue.length && !canRecruitType(game, game.queue[0])) {
     game.queue.shift()
-    game.coins += price
+    gainCharge(game, 1)
+  }
+  if (waitingForPair(game)) {
+    while (game.queue.length > 1 && game.queue[1] !== game.queue[0]) {
+      game.queue.splice(1, 1)
+      gainCharge(game, 1)
+    }
   }
 }
 export function canQueue(game, cardIndex) {
-  if (game.phase === 'won' || game.phase === 'lost' || game.coins < price || game.queue.length >= queueLimit) return false
+  if (game.phase === 'won' || game.phase === 'lost' || game.charges < 1 || game.queue.length >= queueLimit) return false
   if (!Number.isInteger(cardIndex) || !(cardIndex in game.offers)) return false
   const type = game.offers[cardIndex]
   if (type === 7 && !game.slots.some(unit => unit && unit.type !== 7) && !game.queue.some(queued => queued !== 7)) return false
-  return game.queue.length > 0 || canEventuallyBoard(game, type)
+  if (game.queue.length === 1 && waitingForPair(game)) {
+    return type === game.queue[0] || !game.offers.includes(game.queue[0])
+  }
+  if (game.queue.length > 0 || canRecruitType(game, type)) return true
+  // When every front is blocked, allow selecting a column to reach a compatible
+  // recruit further back. The blocked recruit is refunded immediately.
+  return !game.offers.some(offer => canRecruitType(game, offer)) && game.loadout.some(offer => canRecruitType(game, offer))
 }
 export function enqueue(game, cardIndex) {
   if (!canQueue(game, cardIndex)) return false
-  game.coins -= price
+  game.charges -= 1
   game.queue.push(game.offers[cardIndex])
-  game.offers[cardIndex] = game.loadout[Math.floor(Math.random() * game.loadout.length)]
+  const column = game.columns[cardIndex]
+  column.shift()
+  column.push(nextOffer(columnDeck(game.loadout, cardIndex), game.offerStreams[cardIndex]))
+  game.offers[cardIndex] = column[0]
+  if (game.phase === 'prep') {
+    game.phase = 'battle'
+    if (!game.draggingBelt && Math.abs(game.beltSpeed) <= .85) game.beltSpeed = game.direction * normalSpeed(game)
+  }
+  refundImpossibleHeads(game)
   return true
 }
 function boardAndMerge(game, index, effects) {
   refundImpossibleHeads(game)
   const type = game.queue[0]
   const unit = game.slots[index]
-  if (type !== undefined && (!unit || match(unit, { type, level: 1 }))) {
+  if (waitingForPair(game) && game.queue[1] === type && match(unit, { type, level: 2 })) {
+    // At saturation, two waiting Lv1 recruits can combine at the station and
+    // merge into its passing Lv2 warrior without sacrificing any belt warrior.
+    game.queue.splice(0, 2)
+    const arriving = hero(game, type)
+    effects('board', station, arriving)
+    effects('board', station, hero(game, type))
+    game.slots[index] = arriving
+    mergeAt(game, index, effects, station)
+    mergeAt(game, index, effects, station)
+  } else if (type !== undefined && (!unit || match(unit, { type, level: 1 }))) {
     game.queue.shift()
     const arriving = hero(game, type)
     effects('board', station, arriving)
@@ -327,60 +388,13 @@ export function reverseBelt(game) {
   game.direction *= -1
   game.beltSpeed *= -1
 }
-export function move(game, from, to, effects = noEffects) {
-  const { slots } = game
-  if (from === to || !slots[from] || !(to in slots)) return
-  if (match(slots[from], slots[to])) {
-    slots[from] = null
-    mergeAt(game, to, effects)
-    return 'merge'
-  }
-  const other = slots[to]
-  slots[to] = slots[from]
-  slots[from] = other
-  updateBonuses(game)
-  return 'move'
-}
-export function sellValue(unit) {
-  return price / 2 * 2 ** (unit.level - 1)
-}
-export function sell(game, index) {
-  const unit = game.slots[index]
-  if (!unit || game.slots.filter(Boolean).length < 2) return
-  if (unit.type !== 7 && !game.slots.some((other, i) => i !== index && other && other.type !== 7)) return
-  game.coins += sellValue(unit)
-  game.slots[index] = null
-  updateBonuses(game)
-}
-export function canBuy(game, card, target) {
-  const { slots, offers } = game
-  if (game.coins < price || !Number.isInteger(card) || !(card in offers)) return false
-  if (!Number.isInteger(target) || !(target in slots)) return false
-  if (offers[card] === 7 && !slots.some(unit => unit && unit.type !== 7)) {
-    if (game.coins < price * 2 || (!slots[target] && slots.filter(unit => !unit).length < 2)) return false
-  }
-  return !slots[target] || Boolean(match({ type: offers[card], level: 1 }, slots[target]))
-}
-export function buy(game, card, target, effects = noEffects) {
-  const { slots, offers, loadout } = game
-  if (!canBuy(game, card, target)) return -1
-  game.coins -= price
-  if (slots[target]) mergeAt(game, target, effects)
-  else {
-    slots[target] = hero(game, offers[card])
-    game.peakLevel = Math.max(game.peakLevel, 1)
-    updateBonuses(game)
-  }
-  offers[card] = loadout[Math.floor(Math.random() * loadout.length)]
-  return target
-}
 
 function pickTarget(game, unit, pos) {
   const rangeSq = reach(unit) ** 2
   let best = Infinity
   let choice = null
   for (const foe of game.enemies) {
-    if (foe.hp <= 0 || distanceSq(pos, foe) > rangeSq) continue
+    if (!activeFoe(foe) || distanceSq(pos, foe) > rangeSq) continue
     let score = foe.dist
     if (unit.type === 2) score += (foe.freeze || 0) * 4 - (foe.chill || 0) * 2 - foe.speed * 2
     if (unit.type === 4 && foe.poison > 0) score += 30
@@ -396,7 +410,7 @@ function pickTarget(game, unit, pos) {
   return choice
 }
 function hit(game, foe, damage, type, effects, critical = false, ignoresArmor = false) {
-  if (foe.hp <= 0) return
+  if (!activeFoe(foe)) return
   const dealt = damage * (ignoresArmor ? 1 : 1 - (foe.armor || 0))
   foe.hp -= dealt
   foe.hit = .12
@@ -408,14 +422,13 @@ function hit(game, foe, damage, type, effects, critical = false, ignoresArmor = 
   }
   if (foe.hp > 0) return
   game.kills++
-  game.coins += foe.reward ?? 4
+  gainCharge(game, killCharge)
   if (game.phase === 'battle') {
     game.combo = game.comboTime > 0 ? game.combo + 1 : 1
     game.comboTime = 1.4
     combatStyleGain(game, 2 + Math.min(4, game.combo - 1))
   }
   effects('kill', foe)
-  onDefeat(game, foe)
 }
 function pushBack(foe, distance) {
   if (foe.hp <= 0 || !distance) return
@@ -452,7 +465,7 @@ function shot(game, unit, pos, target, effects) {
 }
 function shooterGroup(game, unit, pos, effects) {
   let target = unit.burstTarget
-  if (!target || target.hp <= 0 || distanceSq(pos, target) > reach(unit) ** 2) target = pickTarget(game, unit, pos)
+  if (!target || !activeFoe(target) || distanceSq(pos, target) > reach(unit) ** 2) target = pickTarget(game, unit, pos)
   if (!target) {
     unit.burstTarget = null
     unit.aim = null
@@ -470,7 +483,7 @@ function shooterGroup(game, unit, pos, effects) {
   const targets = [null, target, null]
   const scores = [Infinity, 0, Infinity]
   for (const foe of game.enemies) {
-    if (foe === target || foe.hp <= 0 || distanceSq(pos, foe) > reach(unit) ** 2) continue
+    if (foe === target || !activeFoe(foe) || distanceSq(pos, foe) > reach(unit) ** 2) continue
     const angle = Math.atan2(foe.x - pos.x, foe.z - pos.z) - unit.aim
     const delta = Math.atan2(Math.sin(angle), Math.cos(angle))
     if (Math.abs(delta) > coneHalfAngle || Math.abs(delta) < coneHalfAngle / 3) continue
@@ -515,7 +528,7 @@ function slam(game, unit, pos, target, damage, critical, effects) {
   for (let i = 0, count = game.enemies.length; i < count; i++) {
     const foe = game.enemies[i]
     const distance = distanceSq(pos, foe)
-    if (foe.hp <= 0 || distance > (range + shockwave) ** 2) continue
+    if (!activeFoe(foe) || distance > (range + shockwave) ** 2) continue
     const multiplier = distance > range ** 2 ? .4 : foe === target ? 1 : splashDamageMultiplier
     hit(game, foe, damage * multiplier, unit.type, effects, critical)
     pushBack(foe, .24 * band)
@@ -526,7 +539,7 @@ function areaAttack(game, unit, pos, target, damage, critical, effects, applySta
   const area = splash(unit)
   for (let i = 0, count = game.enemies.length; i < count; i++) {
     const foe = game.enemies[i]
-    if (foe.hp <= 0 || (foe !== target && (!area || distanceSq(target, foe) > area ** 2))) continue
+    if (!activeFoe(foe) || (foe !== target && (!area || distanceSq(target, foe) > area ** 2))) continue
     hit(game, foe, damage * (foe === target ? 1 : splashDamageMultiplier), unit.type, effects, critical)
     applyStatus(foe, unit)
   }
@@ -534,7 +547,7 @@ function areaAttack(game, unit, pos, target, damage, critical, effects, applySta
 function sniperLine(game, unit, pos, target, damage, critical, effects) {
   const width = sniperWidth(unit)
   const range = reach(unit)
-  const foes = game.enemies.filter(foe => foe.hp > 0 && distanceSq(pos, foe) <= range ** 2)
+  const foes = game.enemies.filter(foe => activeFoe(foe) && distanceSq(pos, foe) <= range ** 2)
   let best = [], bestHp = -1, aim = target
   for (const candidate of foes) {
     const dx = candidate.x - pos.x, dz = candidate.z - pos.z
@@ -576,7 +589,7 @@ function lightning(game, unit, pos, target, damage, critical, effects) {
     let closest = chainReach(unit) ** 2
     target = null
     for (const next of candidates) {
-      if (next.hp <= 0 || visited.has(next)) continue
+      if (!activeFoe(next) || visited.has(next)) continue
       const distance = distanceSq(source, next)
       if (distance > closest) continue
       target = next
@@ -604,12 +617,12 @@ function updateMines(game, dt, effects) {
       continue
     }
     if (mine.arm > 0) continue
-    const target = game.enemies.find(foe => foe.hp > 0 && distanceSq(mine, foe) <= mine.trigger ** 2)
+    const target = game.enemies.find(foe => activeFoe(foe) && distanceSq(mine, foe) <= mine.trigger ** 2)
     if (!target) continue
     game.mines.splice(i, 1)
     for (let j = 0, count = game.enemies.length; j < count; j++) {
       const foe = game.enemies[j]
-      if (foe.hp <= 0 || distanceSq(mine, foe) > mine.radius ** 2) continue
+      if (!activeFoe(foe) || distanceSq(mine, foe) > mine.radius ** 2) continue
       hit(game, foe, mine.damage * (foe === target ? 1 : splashDamageMultiplier), 6, effects, mine.critical)
     }
   }
@@ -654,7 +667,9 @@ function fire(game, unit, pos, target, effects) {
   else if (unit.type === 6) deployMine(game, unit, pos, target, damage, critical, effects)
 }
 export function tick(game, dt, effects = noEffects) {
-  if (game.phase === 'won' || game.phase === 'lost') return
+  if (game.phase !== 'battle') return
+  game.elapsed += dt
+  gainCharge(game, dt * chargeRate)
   refundImpossibleHeads(game)
   if (!game.draggingBelt) {
     const normal = normalSpeed(game)
@@ -666,7 +681,6 @@ export function tick(game, dt, effects = noEffects) {
     game.beltSpeed = (normal + remaining) * game.direction
     rotateBelt(game, traveled * game.direction, effects)
   }
-  if (game.phase === 'prep') return
   if (game.overdrive > 0) {
     game.overdrive = Math.max(0, game.overdrive - dt)
     if (!game.overdrive) updateBonuses(game)
@@ -677,7 +691,7 @@ export function tick(game, dt, effects = noEffects) {
   updateStatus(game, dt, effects)
   advanceWave(game, dt, effects)
   if (game.phase !== 'battle') {
-    game.coins += game.queue.length * price
+    gainCharge(game, game.queue.length)
     game.queue.length = 0
     return
   }
@@ -697,17 +711,10 @@ export function tick(game, dt, effects = noEffects) {
     else unit.aim = null
   })
   game.enemies = game.enemies.filter(foe => foe.hp > 0)
-  const wave = bases[game.base - 1].waves[game.wave - 1]
-  if (game.spawned >= wave.count && !game.enemies.length) {
-    game.phase = game.wave === totalWaves ? 'won' : 'prep'
-    if (game.phase === 'won') {
-      game.coins += game.queue.length * price
-      game.queue.length = 0
-    }
-    if (game.base === 1 && game.wave === 1) {
-      game.loadout.push(2)
-      game.offers.push(2)
-    }
+  if (!game.enemies.length) {
+    game.phase = 'won'
+    gainCharge(game, game.queue.length)
+    game.queue.length = 0
     game.mines.length = 0
     for (const unit of game.slots) {
       if (!unit) continue

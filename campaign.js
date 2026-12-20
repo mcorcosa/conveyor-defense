@@ -12,7 +12,7 @@ const warriorDetails = [
 ]
 const scoreParts = [
   ['victory', 'Base secured', 200], ['protection', 'Base protection', 350],
-  ['merge', 'Merge prowess', 250], ['style', 'Combat Style', 200]
+  ['merge', 'Warrior merges', 250], ['style', 'Combat momentum', 200]
 ]
 
 function element(tag, classes, text) {
@@ -65,40 +65,37 @@ export function createCampaign(beginAttempt) {
   }
 
   function map() {
-    if (pendingBruiser(progress)) { workshop(2); return }
     const done = clearedBases(progress)
     const shell = screen('Campaign map', `${done} / 8 bases secured`, 'map')
+    const actions = element('div', 'campaign-actions campaign-map-actions')
+    if (done) actions.append(button('Workshop', () => workshop(Math.min(done + 1, 8)), 'campaign-secondary'))
+    if (done >= 2 && unlockedWarriors(progress).length > 3) actions.append(button('Squad', () => editLoadout(map), 'campaign-secondary'))
+    actions.append(button('Achievements', showAchievements, 'campaign-secondary'))
+    shell.append(actions)
     const layout = element('div', 'campaign-map-grid')
     for (let i = 1; i <= 8; i++) {
       const base = bases[i - 1]
       const record = progress.records[i - 1]
       const available = canLaunch(progress, i)
-      const node = button('', () => chooseBase(i), `campaign-map-node map-position-${i} ${record ? 'secured' : available ? 'next-base' : 'locked-base'}`)
+      const node = button('', () => launch(i), `campaign-map-node map-position-${i} ${record ? 'secured' : available ? 'next-base' : 'locked-base'}`)
       node.disabled = !available
-      node.setAttribute('aria-label', `Base ${i}, ${base.name}, ${record ? `best grade ${record.grade}, score ${record.score}, replay` : available ? 'deploy' : 'locked'}`)
+      node.setAttribute('aria-label', `Base ${i}, ${base.name}, ${record ? `best grade ${record.grade}, score ${record.score}, replay` : available ? 'play' : 'locked'}`)
       const terrain = element('div', `campaign-terrain terrain-${base.theme}`)
       const fortress = element('span', 'campaign-fortress')
       fortress.append(element('i', 'tower left'), element('i', 'campaign-gate'), element('i', 'tower right'), element('i', 'campaign-standard'))
       terrain.append(element('span', 'campaign-map-number', `${i}`), fortress, gradeBadge(record?.grade))
       const caption = element('span', 'campaign-map-caption')
-      caption.append(element('strong', '', base.name), element('small', '', record ? `Replay · ${record.score}` : available ? i === 2 ? 'Bruiser joins you' : 'Deploy' : 'Locked'))
+      caption.append(element('strong', '', base.name), element('small', '', record ? 'Replay' : available ? 'Play' : 'Locked'))
       node.append(terrain, caption)
       layout.append(node)
     }
     shell.append(layout)
-    const actions = element('div', 'campaign-actions')
-    if (done) actions.append(button('Workshop', () => workshop(Math.min(done + 1, 8)), 'campaign-primary'))
-    actions.append(button('Achievements', showAchievements, 'campaign-secondary'))
-    shell.append(actions)
   }
 
-  function chooseBase(base) {
-    if (!canLaunch(progress, base)) return
-    if (base <= 2) { launch(base); return }
+  function editLoadout(onDone) {
     const available = unlockedWarriors(progress)
     const selected = [...progress.loadout]
-    const shell = screen(bases[base - 1].name, `Base ${base} · Choose 3 warriors for this attempt`, 'loadout')
-    shell.append(element('p', 'campaign-base-tip', bases[base - 1].tip))
+    const shell = screen('Your squad', 'Pick 3 warriors for Base 3 and beyond.', 'loadout')
     const grid = element('div', 'campaign-loadout-grid')
     const counter = element('p', 'campaign-loadout-count')
     let deploy
@@ -124,12 +121,12 @@ export function createCampaign(beginAttempt) {
       grid.append(card)
     }
     const actions = element('div', 'campaign-actions')
-    deploy = button('Deploy squad', () => {
+    deploy = button('Save squad', () => {
       if (!setLoadout(progress, selected)) return
       persist()
-      launch(base)
+      onDone()
     }, 'campaign-primary')
-    actions.append(button('Back to map', map, 'campaign-secondary'), deploy)
+    actions.append(button('Cancel', onDone, 'campaign-secondary'), deploy)
     shell.append(counter, grid, actions)
     update()
   }
@@ -167,7 +164,7 @@ export function createCampaign(beginAttempt) {
     }, `campaign-upgrade-card ${owned ? 'upgrade-owned' : available ? 'upgrade-ready' : 'upgrade-locked'}${guided ? ' guided-upgrade' : ''}`)
     card.disabled = !available
     if (type !== undefined) card.append(portrait(type))
-    else card.append(element('span', 'campaign-passive-icon', { bonusHP: '♥', bonusCoins: '●', damageBonus: '⚔' }[node.stat]))
+    else card.append(element('span', 'campaign-passive-icon', { bonusHP: '♥', bonusCoins: '⚡', damageBonus: '⚔' }[node.stat]))
     card.append(element('strong', '', node.name), element('small', '', type === undefined ? node.detail : warriorDetails[type]))
     let label = owned ? 'Unlocked' : `${node.cost} ★`
     if (!owned && node.base && clearedBases(progress) < node.base) label = `Clear Base ${node.base}`
@@ -186,11 +183,15 @@ export function createCampaign(beginAttempt) {
       copy.append(subheading('Unlock the Bruiser'), element('p', '', 'A ground-slam warrior joins your squad. Spend your victory stars to try him in Base 2.'), element('p', '', 'Tap his card to recruit him.'))
       focus.append(copy, upgradeCard(warriorUpgrades[0], 2, true))
       shell.append(focus)
+      const actions = element('div', 'campaign-actions')
+      actions.append(button('Campaign map', map, 'campaign-secondary'))
+      shell.append(actions)
       return
     }
     const actions = element('div', 'campaign-actions campaign-workshop-actions')
     actions.append(button('Campaign map', map, 'campaign-secondary'))
-    if (canLaunch(progress, nextBase) && nextBase > clearedBases(progress)) actions.append(button(`Deploy to Base ${nextBase}`, () => chooseBase(nextBase), 'campaign-primary'))
+    if (canLaunch(progress, nextBase) && nextBase > clearedBases(progress)) actions.append(button(`Play Base ${nextBase}`, () => launch(nextBase), 'campaign-primary'))
+    if (nextBase >= 3 && unlockedWarriors(progress).length > 3) actions.append(button('Squad', () => editLoadout(() => workshop(nextBase)), 'campaign-secondary'))
     shell.append(actions)
     const warriorPath = element('div', 'campaign-warrior-path')
     const first = element('article', 'campaign-passive-start')
@@ -220,9 +221,27 @@ export function createCampaign(beginAttempt) {
     const medal = gradeBadge(result.grade)
     medal.classList.add('victory-medal')
     const total = element('div', 'campaign-score-total')
-    total.append(element('small', '', 'Battle score'), element('strong', '', result.score), element('span', '', `Best ${result.best.grade} · ${result.best.score}`))
+    total.append(element('small', '', 'Stars earned'), element('strong', '', `+${result.starsEarned} ★`), element('span', '', `Best grade ${result.best.grade}`))
     score.append(medal, total)
     shell.append(score)
+    if (result.previous && result.rankDelta) shell.append(element('p', 'campaign-victory-best', `${result.previous.grade} → ${result.grade}! New best grade!`))
+    if (finalClear) {
+      const topRanks = progress.records.filter(record => record?.grade === 'S').length
+      shell.append(element('p', 'campaign-improve-tip', topRanks === 8 ? 'S ranks · 8 / 8! Every base has the top rank.' : `S ranks · ${topRanks} / 8. Replay bases to reach S everywhere!`))
+    }
+    const actions = element('div', 'campaign-actions campaign-victory-actions')
+    const nextBase = clearedBases(progress) + 1
+    if (pendingBruiser(progress)) actions.append(button('Unlock Bruiser', () => workshop(2), 'campaign-primary'))
+    else {
+      if (nextBase <= 8) actions.append(button(`Play Base ${nextBase}`, () => launch(nextBase), 'campaign-primary'))
+      else actions.append(button('Replay bases', map, 'campaign-primary'))
+      actions.append(button('Workshop', () => workshop(Math.min(nextBase, 8)), 'campaign-secondary'))
+      if (nextBase <= 8) actions.append(button('Map', map, 'campaign-secondary'))
+    }
+    shell.append(actions)
+
+    const details = element('details', 'campaign-details')
+    details.append(element('summary', '', 'Battle details & achievements'), element('p', 'campaign-detail-score', `Score ${result.score} · Best ${result.best.score}`))
     const breakdown = element('div', 'campaign-breakdown')
     for (const [id, label, maximum] of scoreParts) {
       const row = element('div', 'campaign-score-row')
@@ -233,7 +252,7 @@ export function createCampaign(beginAttempt) {
       row.append(element('span', '', label), meter, element('strong', '', `${result.breakdown[id]} / ${maximum}`))
       breakdown.append(row)
     }
-    shell.append(breakdown)
+    details.append(breakdown)
     const reward = element('div', 'campaign-reward')
     reward.append(element('strong', '', `+${result.starsEarned} ★`))
     const rewardCopy = element('div', 'campaign-reward-copy')
@@ -246,23 +265,14 @@ export function createCampaign(beginAttempt) {
     rewardCopy.append(element('strong', '', improvement))
     for (const entry of result.earned) rewardCopy.append(element('small', '', `${entry.name} unlocked · +${entry.reward} ★`))
     reward.append(rewardCopy)
-    shell.append(reward)
+    details.append(reward)
     if (result.best.grade !== 'S') {
       const higherGrade = Object.keys(gradeThresholds).find(grade => gradeThresholds[grade] > result.best.score)
       const targets = scoreTargets[game.base - 1]
-      shell.append(element('p', 'campaign-improve-tip', `Reach ${higherGrade} at ${gradeThresholds[higherGrade]} score to earn +1 ★. Protect HP, merge toward ${targets.merges}+ and trigger ${targets.overdrives} Overdrives.`))
+      details.append(element('p', 'campaign-improve-tip', `Reach ${higherGrade} at ${gradeThresholds[higherGrade]} score to earn +1 ★. Protect your base and aim for ${targets.merges}+ merges.`))
     }
-    if (finalClear) {
-      const topRanks = progress.records.filter(record => record?.grade === 'S').length
-      shell.append(element('p', 'campaign-improve-tip', topRanks === 8 ? 'S ranks · 8 / 8! Every base has the top rank.' : `S ranks · ${topRanks} / 8. Replay bases to reach S everywhere!`))
-    }
-    const actions = element('div', 'campaign-actions')
-    if (pendingBruiser(progress)) actions.append(button('Unlock Bruiser', () => workshop(2), 'campaign-primary'))
-    else {
-      actions.append(button('Campaign map', map, 'campaign-secondary'))
-      actions.append(button('Workshop', () => workshop(Math.min(clearedBases(progress) + 1, 8)), 'campaign-primary'))
-    }
-    shell.append(actions, subheading('Achievements'), achievementList())
+    details.append(subheading('Achievements'), achievementList())
+    shell.append(details)
   }
 
   function boot() {

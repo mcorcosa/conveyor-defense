@@ -1,17 +1,11 @@
-import { newGame, startWave, tick, classes, canQueue, enqueue, dragBelt, releaseBelt, reverseBelt, sell, sellValue, price, totalWaves, slotPosition, maxLevel, radius, reach, damageRange, criticalChance, criticalMultiplier, attackInterval, mergeDamage, abilityText } from './battle.js'
+import { newGame, tick, classes, canQueue, enqueue, dragBelt, releaseBelt, slotPosition, maxLevel, radius, reach, damageRange, criticalChance, criticalMultiplier, attackInterval, mergeDamage, abilityText } from './battle.js'
 import { createStage } from './stage.js'
-import { bases } from './levels.js'
-import { portrait } from './portraits.js'
 import { createCampaign } from './campaign.js'
 
 const el = id => document.getElementById(id)
 const world = el('world')
 let game = newGame()
 let attemptOptions = { base: 1 }
-let waveSnapshot = null
-let retryUsed = false
-let snapshotTutorialPositioned = false
-let snapshotMergeDelay = null
 const campaign = createCampaign(options => beginAttempt(options))
 const stage = createStage(world)
 let paused = false
@@ -60,32 +54,38 @@ const cards = Array.from({ length: 3 }, (_, i) => {
   const button = document.createElement('button')
   button.className = 'card'
   button.dataset.card = i
+  const frame = document.createElement('span')
+  frame.className = 'lane-frame'
+  const model = document.createElement('span')
+  model.className = 'lane-model'
+  frame.append(model)
+  const name = document.createElement('strong')
+  name.className = 'lane-name'
+  button.append(frame, name)
   el('shop').append(button)
   return button
 })
+const laneModels = cards.map(card => card.firstElementChild.firstElementChild)
+let lanes = []
 const badges = game.slots.map(() => {
   const badge = document.createElement('div')
   badge.className = 'label level shield'
   el('labels').append(badge)
   return badge
 })
-const steps = Array.from({ length: totalWaves }, () => {
-  const step = document.createElement('i')
-  el('track').append(step)
-  return step
+const batteryPips = Array.from({ length: 5 }, () => {
+  const pip = document.createElement('span')
+  pip.className = 'charge-pip'
+  const fill = document.createElement('i')
+  pip.append(fill)
+  el('charge-pips').append(pip)
+  return fill
 })
 function ready() {
   return !campaign.active() && (game.phase === 'prep' || game.phase === 'battle')
 }
-function hasAttacker() {
-  return game.slots.some(unit => unit && unit.type !== 7) || game.queue.some(type => type !== 7)
-}
 function canPurchase(card) {
-  return (game.offers[card] !== 7 || hasAttacker()) && canQueue(game, card)
-}
-function canSell(index) {
-  const unit = game.slots[index]
-  return Boolean(unit && game.slots.some((other, i) => i !== index && other && (unit.type === 7 || other.type !== 7)))
+  return canQueue(game, card)
 }
 function clearSelection() {
   selectedCard = -1
@@ -99,20 +99,15 @@ const number = value => String(Math.round(value * 100) / 100)
 function refreshInspection() {
   if (!ready() || paused) clearSelection()
   if (selectedUnit && !game.slots.includes(selectedUnit)) selectedUnit = null
-  if (!(selectedCard in game.offers)) selectedCard = -1
+  if (game.offers[selectedCard] === undefined) selectedCard = -1
   const unit = selectedCard >= 0 ? { type: game.offers[selectedCard], level: 1, damageBonus: game.damageBonus, overdrive: game.overdrive > 0 } : selectedUnit
-  const sellIndex = game.slots.indexOf(selectedUnit)
-  const sellable = selectedUnit && canSell(sellIndex)
-  const key = unit ? `${unit.type}/${unit.level}/${unit.damageBonus}/${unit.commanderBuff}/${unit.overdrive}/${selectedCard}/${Boolean(sellable)}` : ''
+  const key = unit ? `${unit.type}/${unit.level}/${unit.damageBonus}/${unit.commanderBuff}/${unit.overdrive}/${selectedCard}` : ''
   if (key === inspectionKey) return
   inspectionKey = key
   const panel = el('inspection')
   const wasHidden = panel.hidden
   const oldHeight = panel.getBoundingClientRect().height
   panel.hidden = !unit
-  el('inspect-sell').hidden = !selectedUnit
-  el('inspect-sell').disabled = !sellable
-  if (selectedUnit) el('inspect-sell').textContent = sellable ? `Sell for ${sellValue(selectedUnit)} coins` : 'Keep at least one attacker'
   if (unit) {
     const level = unit.level
     const support = unit.type === 7
@@ -137,53 +132,42 @@ function message(text) {
   messageUntil = performance.now() + 1800
 }
 function offerHint(card) {
-  if (game.offers[card] === 7 && !hasAttacker()) return 'Recruit an attacker first. Commander buffs your squad.'
-  if (game.coins < price) return 'Need ' + price + ' coins to recruit'
-  if (game.queue.length >= 3) return 'Queue full • Wait for the next warrior to board'
-  if (!canQueue(game, card)) return 'Belt full · Wait for a merge or sell a warrior'
-  return `Tap to recruit ${classes[game.offers[card]].name} · Hold for stats`
+  if (game.charges < 1) return 'Wait for energy to recharge.'
+  if (game.queue.length >= 3) return 'Wait for warriors to board.'
+  if (!canQueue(game, card)) return 'Try another lane or wait for a merge.'
+  return `Tap to recruit ${classes[game.offers[card]].name}.`
 }
 function tutorialOffer() {
-  if (game.base === 2 && !hasAttacker()) return game.offers.indexOf(1)
   const step = tutorialStep()
   return step?.kind === 'offer' ? step.card : -1
 }
 const guideHand = el('tutorial-hand')
 const activePointers = new Set()
 const guideMotionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-let guideControls = []
-let guideStart
 let guideHeight = 0
 let guideKey = ''
 let guideSince = 0
 let guideText = ''
 let tutorialPositioned = false
-let firstMergeAt = null
+let tutorialShootersPaid = 0
+let firstMergeElapsed = null
 function tutorialStep() {
   if (game.base !== 1 || !ready() || paused || selectedUnit || selectedCard >= 0 || gesture || activePointers.size || document.hidden) return null
-  const { slots, offers, queue } = game
-  if (game.wave === 1 && game.phase === 'prep') {
-    if (slots.some(unit => unit?.type === 2) || queue.includes(2)) return null
-    const ice = offers.indexOf(2)
-    return ice >= 0 && canPurchase(ice) ? { kind: 'offer', card: ice, text: 'Ice unlocked! Tap Ice to slow enemies.' } : null
+  if (game.phase === 'prep') {
+    const card = game.offers.findIndex((_, i) => canPurchase(i))
+    return card >= 0 ? { kind: 'offer', card, text: 'Defend your base! Tap a lane to recruit.' } : null
   }
-  const shooter = offers.indexOf(0)
-  const canRecruit = shooter >= 0 && canPurchase(shooter)
-  if (game.wave === 0) {
-    if (!hasAttacker()) return canRecruit ? { kind: 'offer', card: shooter, text: 'Defend your base! Tap Shooter to recruit.' } : null
-    return { kind: 'start', text: 'Tap Start wave to defend your base!' }
+  if (tutorialShootersPaid === 1) {
+    const card = game.offers.findIndex((type, i) => type === 0 && canPurchase(i))
+    if (card >= 0) return { kind: 'offer', card, text: 'Tap another Shooter to merge!' }
   }
-  if (game.wave === 1 && game.phase === 'battle') {
-    const shooters = slots.filter(unit => unit?.type === 0).length + queue.filter(type => type === 0).length
-    if (game.merges === 0 && shooters < 2 && canRecruit) return { kind: 'offer', card: shooter, text: 'Tap Shooter again. Matches merge at the gate!' }
-    if (game.merges === 0) return { kind: 'wait', text: 'Matching warriors merge at the gate automatically.' }
-    if (firstMergeAt === null || time - firstMergeAt < 1.1) return { kind: 'wait', text: 'Merge complete! Your warrior grew stronger.' }
-    if (!tutorialPositioned) return { kind: 'position' }
+  if (!tutorialPositioned && firstMergeElapsed !== null && game.elapsed - firstMergeElapsed >= 1.1 && game.elapsed - firstMergeElapsed < 8) {
+    return { kind: 'position' }
   }
   return null
 }
 function updateTutorial(now = performance.now()) {
-  if (game.base === 1 && game.merges > 0 && firstMergeAt === null) firstMergeAt = time
+  if (game.base === 1 && game.merges > 0 && firstMergeElapsed === null) firstMergeElapsed = game.elapsed
   const step = tutorialStep()
   if (!step) {
     if (!guideHand.hidden) guideHand.hidden = true
@@ -195,14 +179,15 @@ function updateTutorial(now = performance.now()) {
     guideKey = key
     guideSince = now
   }
-  if (step.kind === 'wait') {
-    guideText = step.text
-    if (!guideHand.hidden) guideHand.hidden = true
-    return
+  let point, action = 'tap', text = step.text, offerSide = 'below'
+  if (step.kind === 'offer') {
+    const lane = lanes[step.card]
+    if (lane) {
+      const right = lane.x + lane.width * .75
+      offerSide = right > hitWidth - 68 ? 'left' : 'below'
+      point = { x: offerSide === 'left' ? lane.x + lane.width * .25 : right, y: lane.y + lane.height * .2 }
+    }
   }
-  let point, action = 'tap', text = step.text
-  if (step.kind === 'offer') point = guideControls[step.card]
-  else if (step.kind === 'start') point = guideStart
   else {
     const reduceGuideMotion = guideMotionPreference?.matches ?? false
     const elapsed = (now - guideSince) % 2500
@@ -214,11 +199,7 @@ function updateTutorial(now = performance.now()) {
   }
   guideText = text
   if (!point) { guideHand.hidden = true; return }
-  const above = step.kind === 'start' || point.x > hitWidth - 68 || point.y > hitBottom - 64
-  const rightward = (step.kind === 'offer' && point.x <= hitWidth - 68) || (step.kind === 'start' && guideStart.away)
-  const side = rightward
-    ? point.y > guideHeight - 76 ? 'right' : 'below'
-    : above ? 'above' : 'below'
+  const side = step.kind === 'offer' ? offerSide : point.x > hitWidth - 68 || point.y > hitBottom - 64 ? 'above' : 'below'
   if (guideHand.dataset.side !== side) guideHand.dataset.side = side
   if (guideHand.dataset.action !== action) guideHand.dataset.action = action
   if (guideHand.dataset.step !== step.kind) guideHand.dataset.step = step.kind
@@ -228,98 +209,56 @@ function updateTutorial(now = performance.now()) {
 }
 function hint() {
   if (performance.now() < messageUntil) return
-  let text = 'Tap to buy · Hold for stats · Same type + level merge'
-  const tutorial = tutorialOffer()
+  let text = game.phase === 'prep' ? 'Defend your base! Tap a lane to recruit.' : 'Tap to recruit · Drag to position'
   if (gesture?.moving && gesture.card < 0) {
     text = 'Drag to position · Release to resume'
   } else if (guideText) {
     text = guideText
   } else if (selectedCard >= 0) {
     text = offerHint(selectedCard)
-  } else if (!hasAttacker()) {
-    text = game.base === 2 && tutorial >= 0 && canPurchase(tutorial)
-      ? 'Try Bruiser! Tap to recruit a group-slam warrior.'
-      : 'Defend your base! Tap an attacking warrior to recruit.'
-  } else if (game.queue.length >= 3) text = 'Queue full · Warriors board automatically'
+  }
   if (el('hint').textContent !== text) el('hint').textContent = text
 }
 let layoutKey = ''
-let styleKey = ''
-function refreshStyle() {
-  const value = Math.max(0, Math.min(100, Math.round(game.style)))
-  const active = game.overdrive > 0
-  const label = active ? `OVERDRIVE ${Math.ceil(game.overdrive)}s` : `STYLE ${value}%`
-  if (styleKey === label) return
-  styleKey = label
-  if (el('style-label').textContent !== label) el('style-label').textContent = label
-  el('style-meter').classList.toggle('overdrive', active)
-  el('style-meter').setAttribute('aria-valuenow', active ? 100 : value)
-  el('style-meter').setAttribute('aria-valuetext', label)
-  el('style-fill').style.width = (active ? 100 : value) + '%'
-}
-function refreshQueue() {
-  const status = el('queue-status')
-  const text = `QUEUE ${game.queue.length} / 3`
-  if (status.textContent !== text) status.textContent = text
-  status.classList.toggle('full', game.queue.length >= 3)
+let batteryKey = -1
+function refreshBattery() {
+  const charge = Math.max(0, Math.min(5, game.charges))
+  const key = Math.floor(charge * 100)
+  if (key === batteryKey) return
+  batteryKey = key
+  el('battery').setAttribute('aria-valuenow', key / 100)
+  batteryPips.forEach((fill, i) => { fill.style.width = `${Math.max(0, Math.min(1, charge - i)) * 100}%` })
 }
 function refresh() {
   refreshInspection()
   el('hp').style.width = Math.max(0, 100 * game.hp / game.maxHP) + '%'
   el('health').textContent = `${Math.ceil(game.hp)} / ${game.maxHP}`
-  el('coins').textContent = game.coins
-  const base = bases[game.base - 1]
-  el('base-name').textContent = `${game.base}. ${base.name}`
-  const wave = game.phase === 'prep' ? game.wave + 1 : game.wave
-  el('wave').textContent = 'WAVE ' + wave + ' / ' + totalWaves
-  steps.forEach((step, i) => { step.className = i + 1 === wave ? 'current' : i < wave ? 'done' : '' })
-  const fighting = game.phase === 'battle'
-  const launch = el('start')
-  launch.disabled = game.phase !== 'prep' || !hasAttacker()
-  launch.classList.toggle('fighting', fighting)
-  launch.firstElementChild.hidden = fighting
-  launch.lastElementChild.textContent = fighting ? 'In battle' : game.wave ? 'Next wave' : 'Start wave'
-  const upcoming = base.waves[fighting ? game.wave : game.wave + (game.phase === 'prep' ? 0 : -1)]
-  el('preview').hidden = !upcoming
-  el('preview-title').textContent = fighting ? 'Next' : 'Incoming'
-  el('preview-text').textContent = upcoming ? `${upcoming.count} foes · ${upcoming.preview}` : ''
-  const repair = el('repair')
-  repair.hidden = game.phase !== 'prep' || game.wave === 0
-  repair.disabled = game.coins < 20 || game.hp >= game.maxHP
-  el('intel').hidden = el('preview').hidden && repair.hidden
-  el('arrow').style.transform = 'scaleX(' + game.direction + ')'
-  refreshQueue()
+  el('enemies').textContent = game.enemies.length
+  refreshBattery()
   const tutorial = tutorialOffer()
   cards.forEach((card, i) => {
     const type = game.offers[i]
-    card.hidden = type === undefined
     card.setAttribute('aria-pressed', String(i === selectedCard))
-    if (card.hidden) return
-    if (card.dataset.type !== String(type)) {
-      card.dataset.type = type
-      const { name, color, dark } = classes[type]
+    if (card.dataset.type !== String(type) && classes[type]) {
+      card.dataset.type = String(type)
+      const { name, color } = classes[type]
       card.style.setProperty('--color', color)
-      card.style.setProperty('--dark', dark)
-      card.innerHTML = '<strong>' + name + '</strong><div class="cost"><i class="coin"></i>' + price + '</div>'
-      card.firstElementChild.after(portrait(type))
-      card.setAttribute('aria-label', 'Recruit ' + name + ' for ' + price + ' coins. Hold to inspect.')
+      card.lastElementChild.textContent = name
+      card.setAttribute('aria-label', `Recruit ${name}. Hold to inspect.`)
     }
     card.classList.toggle('unavailable', !canPurchase(i))
     card.classList.toggle('tutorial', i === tutorial && selectedCard < 0 && canPurchase(i))
   })
-  refreshStyle()
   if (!ready() || paused) {
     endDrag()
     el('title').textContent = paused ? 'Paused' : game.phase === 'won' ? 'Base defended!' : 'Base overrun'
-    el('subtitle').textContent = 'Wave ' + wave + ' / ' + totalWaves + '  •  ' + game.kills + ' defeated'
+    el('subtitle').textContent = `${game.enemies.length} enemies left · ${game.kills} defeated`
     el('resume').hidden = !paused
-    el('retry').hidden = retryUsed || !waveSnapshot || !(game.phase === 'battle' || game.phase === 'lost')
-    el('restart').textContent = 'Restart base'
   }
   const inCampaign = campaign.active()
   el('overlay').hidden = inCampaign || ready() && !paused
   el('controls').inert = el('hud').inert = inCampaign || !el('overlay').hidden
-  const key = `${game.base}/${game.phase}/${game.wave}/${el('intel').hidden}/${repair.hidden}`
+  const key = `${game.base}/${game.phase}`
   if (layoutKey !== key) {
     layoutKey = key
     layoutStage()
@@ -476,7 +415,7 @@ function effects(event, pos, unit, target) {
       nextPop = audio.currentTime + .07
     }
   } else if (event === 'merge') {
-    if (game.base === 1 && firstMergeAt === null) firstMergeAt = time
+    if (game.base === 1 && firstMergeElapsed === null) firstMergeElapsed = game.elapsed
     const power = ['Volley', 'Slam', 'Freeze', 'Pierce', 'Venom', 'Chain', 'Mine', 'Rally'][unit.type]
     const text = `${power} ${unit.level}!`
     if (mergeFeedback && time - mergeFeedback.at < .12 && Math.hypot(pos.x - mergeFeedback.x, pos.z - mergeFeedback.z) < .1) {
@@ -500,10 +439,14 @@ function effects(event, pos, unit, target) {
 el('damage').onanimationend = () => el('damage').classList.remove('hit')
 
 function purchase(card) {
+  const type = game.offers[card]
   if (!ready() || paused || !canPurchase(card) || !enqueue(game, card)) {
     message(offerHint(card))
     return false
   }
+  const lane = lanes[card]
+  if (lane) stage.impact('recruit', { x: lane.x + lane.width / 2, y: lane.y + lane.height * .2 }, { type, level: 1 }, card)
+  if (game.base === 1 && type === 0) tutorialShootersPaid++
   clearSelection()
   cue(480, 900)
   refresh()
@@ -558,13 +501,13 @@ function dragging(e, final = false) {
   gesture.lastReceived = performance.now()
   gesture.x = x
   gesture.y = y
-  const { direction, coins, merges } = game
+  const { direction, charges, merges } = game
   const queued = game.queue.length
   const applied = dragBelt(game, delta, elapsed, effects)
   gesture.velocity = game.beltSpeed
   gesture.travel += Math.abs(applied)
   if (gesture.travel >= .18) tutorialPositioned = true
-  if (game.direction !== direction || game.coins !== coins || game.merges !== merges || game.queue.length !== queued) refresh()
+  if (game.direction !== direction || game.charges !== charges || game.merges !== merges || game.queue.length !== queued) refresh()
 }
 function grab(e) {
   if (!ready() || paused || gesture || e.button !== 0 || !e.isPrimary) return
@@ -622,48 +565,6 @@ el('inspect-close').onclick = () => {
   clearSelection()
   refresh()
 }
-el('inspect-sell').onclick = () => {
-  if (!ready() || paused || !selectedUnit) return
-  const index = game.slots.indexOf(selectedUnit)
-  if (!canSell(index)) return
-  sell(game, index)
-  if (game.slots.includes(selectedUnit)) return
-  clearSelection()
-  cue(740, 410)
-  refresh()
-}
-el('start').onclick = () => {
-  if (!ready() || paused || game.phase !== 'prep' || !hasAttacker()) return
-  endDrag()
-  clearSelection()
-  messageUntil = 0
-  const snapshot = !retryUsed ? structuredClone(game) : null
-  startWave(game)
-  if (game.phase !== 'battle') { refresh(); return }
-  if (!retryUsed) {
-    waveSnapshot = snapshot
-    snapshotTutorialPositioned = tutorialPositioned
-    snapshotMergeDelay = firstMergeAt === null ? null : Math.max(0, 1.1 - (time - firstMergeAt))
-  }
-  cue(250, 550, .23)
-  refresh()
-}
-el('reverse').onclick = () => {
-  if (!ready() || paused) return
-  endDrag()
-  reverseBelt(game)
-  cue(600, 220, .16)
-  refresh()
-}
-el('repair').onclick = () => {
-  if (!ready() || paused || game.phase !== 'prep' || game.wave === 0 || game.coins < 20 || game.hp >= game.maxHP) return
-  const restored = Math.min(25, game.maxHP - game.hp)
-  game.coins -= 20
-  game.hp += restored
-  cue(380, 880, .22)
-  message(`Repaired +${restored} HP!`)
-  refresh()
-}
 function pause() {
   if (!ready()) return
   endDrag()
@@ -687,31 +588,19 @@ function resetPresentation() {
   messageUntil = 0
   guideKey = guideText = ''
   layoutKey = ''
+  batteryKey = -1
   refresh()
 }
 function beginAttempt(options = {}) {
   endDrag()
   attemptOptions = structuredClone(options)
   game = newGame(attemptOptions)
-  waveSnapshot = null
-  retryUsed = false
-  snapshotTutorialPositioned = false
-  snapshotMergeDelay = null
-  firstMergeAt = null
   tutorialPositioned = false
+  tutorialShootersPaid = 0
+  firstMergeElapsed = null
   resetPresentation()
 }
 el('restart').onclick = () => beginAttempt(attemptOptions)
-el('retry').onclick = () => {
-  if (campaign.active() || retryUsed || !waveSnapshot || !(game.phase === 'battle' || game.phase === 'lost')) return
-  game = waveSnapshot
-  waveSnapshot = null
-  retryUsed = true
-  tutorialPositioned = snapshotTutorialPositioned
-  firstMergeAt = snapshotMergeDelay === null ? null : snapshotMergeDelay - 1.1
-  resetPresentation()
-  message('Wave reset. Retry used for this base.')
-}
 el('map').onclick = () => {
   if (campaign.active()) return
   endDrag()
@@ -731,23 +620,18 @@ document.addEventListener('visibilitychange', () => {
 function layoutStage() {
   hitWidth = world.clientWidth
   guideHeight = world.clientHeight
-  const top = el('status-row').getBoundingClientRect().bottom + 8
+  const top = el('hud').getBoundingClientRect().bottom + 10
   hitTop = top
   const controls = el('controls').getBoundingClientRect()
-  hitBottom = controls.top - 6
+  hitBottom = controls.top - 20
   const compact = hitWidth > guideHeight || hitBottom - top < 280 || !el('inspection').hidden
   const hintRect = el('hint').getBoundingClientRect()
   mergeCalloutLayout = { compact, top: compact ? hintRect.top - controls.top + hintRect.height / 2 : top + 5 }
   if (mergeFeedback) positionMergeCallout(mergeFeedback.label)
-  const controlPoint = node => {
+  lanes = laneModels.map(node => {
     const rect = node.getBoundingClientRect()
-    return { x: rect.right - 4, y: rect.top + rect.height * .5 }
-  }
-  guideControls = cards.map(controlPoint)
-  const startRect = el('start').getBoundingClientRect()
-  guideStart = hitWidth > guideHeight && startRect.right + 68 < hitWidth
-    ? { x: startRect.right - 4, y: startRect.top + startRect.height * .5, away: true }
-    : { x: startRect.right - Math.min(12, startRect.width * .25), y: startRect.top + 10, away: false }
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+  })
   stage.resize(top, hitBottom)
   const panel = el('inspection')
   panel.style.setProperty('--inspect-top', hitTop + 3 + 'px')
@@ -791,7 +675,9 @@ function frame(now) {
   }
   const dt = Math.min(.09, (now - last) * .001) * (paused ? 0 : 1)
   last = now
-  const { hp, phase, coins, direction } = game
+  const { hp, phase, merges } = game
+  const charge = Math.floor(game.charges)
+  const enemies = game.enemies.length
   const queued = game.queue.length
   time += dt
   if (!paused) {
@@ -802,7 +688,7 @@ function frame(now) {
     }
   }
   if (!paused) tick(game, dt, effects)
-  if (game.phase !== phase || game.hp !== hp || game.coins !== coins || game.queue.length !== queued || game.direction !== direction) {
+  if (game.phase !== phase || game.hp !== hp || game.enemies.length !== enemies || Math.floor(game.charges) !== charge || game.queue.length !== queued || game.merges !== merges) {
     if (game.phase !== phase) {
       endDrag()
       clearSelection()
@@ -817,10 +703,10 @@ function frame(now) {
     refresh()
   }
   if (!paused) {
-    refreshStyle()
+    refreshBattery()
     if (selectedUnit || selectedCard >= 0) refreshInspection()
   }
-  stage.draw(game, time, dt, null, null, selectedUnit)
+  stage.draw(game, time, dt, null, null, selectedUnit, lanes)
   updateTutorial(now)
   hint()
   updateHits()

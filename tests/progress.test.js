@@ -106,7 +106,7 @@ test('versioned storage restores guided purchase and rejects corrupted economy a
   assert.equal(pendingBruiser(progress), true)
 })
 
-test('scores span D through S, scale by base, and count damage even after repairs', () => {
+test('scores span D through S, scale to short battles, and count damage taken', () => {
   assert.deepEqual([200, 450, 600, 850, 970].map(gradeFor), ['D', 'C', 'B', 'A', 'S'])
   assert.deepEqual([449, 599, 849, 969].map(gradeFor), ['D', 'C', 'B', 'A'])
   const first = scoreVictory(perfect(1))
@@ -117,4 +117,24 @@ test('scores span D through S, scale by base, and count damage even after repair
   assert.ok(late.breakdown.merge < first.breakdown.merge)
   assert.ok(late.breakdown.style < first.breakdown.style)
   assert.ok(scoreTargets.every((_, index) => scoreVictory(perfect(index + 1)).grade === 'S'))
+  assert.equal(scoreVictory({ ...perfect(1), peakLevel: 4 }).grade, 'S')
+  assert.ok(scoreVictory({ ...perfect(1), style: undefined, overdrives: undefined }).score > 0)
+  // Healthy arcade playtest counts: quicker recruitment outperforms slower recruitment in all three bases.
+  for (const [base, fastMerges, slowMerges, overdrives] of [[1, 19, 11, 2], [2, 22, 14, 3], [4, 28, 19, 4]]) {
+    const healthy = { ...battle(base), hp: 100, damageTaken: 0, peakLevel: 4, overdrives }
+    assert.equal(scoreVictory({ ...healthy, merges: fastMerges }).grade, 'S')
+    assert.equal(scoreVictory({ ...healthy, merges: slowMerges }).grade, 'A')
+  }
+})
+
+test('legacy v1 grades, recruits, achievements and supply passives survive arcade update', () => {
+  const storage = store()
+  const legacy = { version: 1, records: [{ score: 980, grade: 'S' }, { score: 850, grade: 'A' }, { score: 700, grade: 'B' }, null, null, null, null, null], owned: ['warrior-1', 'supply', 'warrior-3'], achievements: ['first', 'fusion', 'overdrive'], loadout: [0, 2, 3] }
+  storage.setItem(SAVE_KEY, JSON.stringify(legacy))
+  const restored = loadProgress(storage)
+  assert.deepEqual(restored, legacy)
+  assert.equal(battleOptions(restored, 1).bonusCoins, 10)
+  assert.equal(battleOptions(restored, 3).bonusCoins / 20, .5)
+  assert.match(passiveBranches[0][0].detail, /0\.5 starting charge/)
+  assert.equal(awardVictory(restored, battle(1)).starsEarned, 0)
 })

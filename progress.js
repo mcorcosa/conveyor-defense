@@ -8,7 +8,7 @@ const unlock = (type, base, requires = []) => ({ id: `warrior-${type}`, name: wa
 const passive = (id, name, detail, stat, amount, cost, requires) => ({ id, name, detail, stat, amount, cost, requires })
 export const warriorUpgrades = [unlock(1, 1), unlock(3, 2, ['warrior-1']), unlock(4, 3, ['warrior-3']), unlock(5, 4, ['warrior-4']), unlock(6, 5, ['warrior-5']), unlock(7, 6, ['warrior-6'])]
 export const passiveBranches = [
-  [passive('supply', 'Supply crate', '+10 starting coins', 'bonusCoins', 10, 2, ['warrior-1']), passive('stockpile', 'Stockpile', '+15 starting coins', 'bonusCoins', 15, 3, ['supply']), passive('arsenal', 'Arsenal', '+15 starting coins', 'bonusCoins', 15, 8, ['stockpile'])],
+  [passive('supply', 'Supply crate', '+0.5 starting charge', 'bonusCoins', 10, 2, ['warrior-1']), passive('stockpile', 'Stockpile', '+0.75 starting charge', 'bonusCoins', 15, 3, ['supply']), passive('arsenal', 'Arsenal', '+0.75 starting charge', 'bonusCoins', 15, 8, ['stockpile'])],
   [passive('walls', 'Reinforced walls', '+15 base HP', 'bonusHP', 15, 2, ['warrior-1']), passive('bastion', 'Bastion', '+20 base HP', 'bonusHP', 20, 3, ['walls']), passive('fortress', 'Fortress', '+20 base HP', 'bonusHP', 20, 9, ['bastion'])],
   [passive('drill', 'Battle drill', '+8% attack damage', 'damageBonus', .08, 2, ['warrior-1']), passive('veterans', 'Veterans', '+12% attack damage', 'damageBonus', .12, 4, ['drill']), passive('elite', 'Elite guard', '+10% attack damage', 'damageBonus', .10, 10, ['veterans'])]
 ]
@@ -35,18 +35,18 @@ export function gradeFor(score) {
   return 'D'
 }
 export const scoreTargets = [
-  { merges: 32, overdrives: 5 }, { merges: 65, overdrives: 11 },
-  { merges: 75, overdrives: 13 }, { merges: 82, overdrives: 15 },
-  { merges: 90, overdrives: 16 }, { merges: 98, overdrives: 18 },
-  { merges: 105, overdrives: 19 }, { merges: 110, overdrives: 20 }
+  { merges: 16, overdrives: 2 }, { merges: 19, overdrives: 3 },
+  { merges: 21, overdrives: 3 }, { merges: 24, overdrives: 4 },
+  { merges: 26, overdrives: 4 }, { merges: 28, overdrives: 4 },
+  { merges: 30, overdrives: 5 }, { merges: 32, overdrives: 5 }
 ]
 
 export function scoreVictory(game) {
   const maxHP = Math.max(1, game.maxHP || 100)
   const targets = scoreTargets[game.base - 1] ?? scoreTargets[0]
   const protection = Math.round(250 * bounded(game.hp / maxHP, 0, 1) + 100 * (1 - bounded((game.damageTaken ?? 0) / maxHP, 0, 1)))
-  const merge = Math.round(bounded(190 * game.merges / targets.merges + 60 * bounded((game.peakLevel - 1) / 6, 0, 1), 0, 250))
-  const style = Math.round(bounded(200 * (game.overdrives + game.style / 100) / targets.overdrives, 0, 200))
+  const merge = Math.round(bounded(190 * (game.merges ?? 0) / targets.merges + 60 * bounded(((game.peakLevel ?? 1) - 1) / 3, 0, 1), 0, 250))
+  const style = Math.round(bounded(200 * ((game.overdrives ?? 0) + (game.style ?? 0) / 100) / targets.overdrives, 0, 200))
   const breakdown = { victory: 200, protection, merge, style }
   const score = Object.values(breakdown).reduce((sum, part) => sum + part, 0)
   return { score, grade: gradeFor(score), breakdown }
