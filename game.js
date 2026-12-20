@@ -10,7 +10,7 @@ let game = newGame()
 let attemptOptions = { base: 1 }
 let waveSnapshot = null
 let retryUsed = false
-let snapshotTutorialFlicked = false
+let snapshotTutorialPositioned = false
 let snapshotMergeDelay = null
 const campaign = createCampaign(options => beginAttempt(options))
 const stage = createStage(world)
@@ -157,7 +157,7 @@ let guideHeight = 0
 let guideKey = ''
 let guideSince = 0
 let guideText = ''
-let tutorialFlicked = false
+let tutorialPositioned = false
 let firstMergeAt = null
 function tutorialStep() {
   if (game.base !== 1 || !ready() || paused || selectedUnit || selectedCard >= 0 || gesture || activePointers.size || document.hidden) return null
@@ -178,7 +178,7 @@ function tutorialStep() {
     if (game.merges === 0 && shooters < 2 && canRecruit) return { kind: 'offer', card: shooter, text: 'Tap Shooter again. Matches merge at the gate!' }
     if (game.merges === 0) return { kind: 'wait', text: 'Matching warriors merge at the gate automatically.' }
     if (firstMergeAt === null || time - firstMergeAt < 1.1) return { kind: 'wait', text: 'Merge complete! Your warrior grew stronger.' }
-    if (!tutorialFlicked && !game.spinning) return { kind: 'flick' }
+    if (!tutorialPositioned) return { kind: 'position' }
   }
   return null
 }
@@ -205,12 +205,12 @@ function updateTutorial(now = performance.now()) {
   else if (step.kind === 'start') point = guideStart
   else {
     const reduceGuideMotion = guideMotionPreference?.matches ?? false
-    const elapsed = (now - guideSince) % 2100
-    const progress = reduceGuideMotion ? 0 : Math.max(0, Math.min(1, (elapsed - 450) / 350))
-    const angle = .35 + progress * 1.5
+    const elapsed = (now - guideSince) % 2500
+    const progress = reduceGuideMotion ? 0 : Math.max(0, Math.min(1, (elapsed - 450) / 850))
+    const angle = .35 + progress * 1.05
     point = stage.project(Math.cos(angle) * radius, .25, Math.sin(angle) * radius)
-    action = reduceGuideMotion ? 'press' : elapsed < 450 ? 'press' : elapsed < 800 ? 'drag' : 'release'
-    text = reduceGuideMotion ? 'Flick the belt to bring warriors around.' : action === 'press' ? 'Hold the belt.' : action === 'drag' ? 'Swipe around the ring.' : 'Flick to bring your warriors around!'
+    action = reduceGuideMotion ? 'press' : elapsed < 450 ? 'press' : elapsed < 1300 ? 'drag' : 'release'
+    text = reduceGuideMotion ? 'Drag the belt to position warriors.' : action === 'press' ? 'Hold the belt.' : action === 'drag' ? 'Drag around the ring to position warriors.' : 'Release to resume the belt.'
   }
   guideText = text
   if (!point) { guideHand.hidden = true; return }
@@ -227,17 +227,11 @@ function updateTutorial(now = performance.now()) {
   if (guideHand.hidden) guideHand.hidden = false
 }
 function hint() {
-  el('hint').classList.toggle('spinning', game.spinning)
   if (performance.now() < messageUntil) return
-  if (game.spinning) {
-    const text = game.phase === 'battle' ? 'SPIN ATTACK! Repel nearby foes once · Firing paused' : 'FAST SPIN · Bring warriors to the gate'
-    if (el('hint').textContent !== text) el('hint').textContent = text
-    return
-  }
   let text = 'Tap to buy · Hold for stats · Same type + level merge'
   const tutorial = tutorialOffer()
   if (gesture?.moving && gesture.card < 0) {
-    text = 'Release to flick · Fast spins pause firing'
+    text = 'Drag to position · Release to resume'
   } else if (guideText) {
     text = guideText
   } else if (selectedCard >= 0) {
@@ -476,7 +470,6 @@ function effects(event, pos, unit, target) {
   }
   stage.impact(event, pos, unit, target)
   if (event === 'board') cue(440, 780, .14)
-  if (event === 'spin') cue(235, 680, .27, .07)
   if (event === 'kill') {
     if (audio && audio.currentTime >= nextPop) {
       cue(200 + Math.random() * 110, 53, .125, .045)
@@ -517,10 +510,7 @@ function purchase(card) {
   return true
 }
 const holdMs = 450
-const flickLimit = 7
-const flickThreshold = 3.5
 const eventTime = e => Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now()
-const clampFlick = speed => Math.max(-flickLimit, Math.min(flickLimit, speed))
 function angleAt(x, y) {
   const center = stage.project(0, .25, 0)
   const right = stage.project(radius, .25, 0)
@@ -539,23 +529,29 @@ function showHold(now) {
   selectOffer(gesture.card)
   refresh()
 }
-function dragging(e) {
+function dragging(e, final = false) {
   if (gesture?.id !== e.pointerId) return
   const now = eventTime(e)
   const { clientX: x, clientY: y } = e
   const startedMoving = !gesture.moving && Math.hypot(x - gesture.startX, y - gesture.startY) >= 7
   if (startedMoving) gesture.moving = true
-  if (gesture.card >= 0 || !gesture.moving) return
-  if (!startedMoving && Math.hypot(x - gesture.x, y - gesture.y) < 1.5) return
+  if (gesture.card >= 0) return
+  if (!gesture.moving) {
+    gesture.angle = angleAt(x, y)
+    gesture.x = x
+    gesture.y = y
+    gesture.lastMove = now
+    return
+  }
+  if (final && !startedMoving && Math.hypot(x - gesture.x, y - gesture.y) < 1.5) return
   if (startedMoving) {
     clearSelection()
     refreshInspection()
-    gesture.angle = angleAt(gesture.startX, gesture.startY)
+    gesture.angle = angleAt(gesture.x, gesture.y)
   }
   const angle = angleAt(x, y)
   const delta = angle === null || gesture.angle === null ? 0 : Math.atan2(Math.sin(angle - gesture.angle), Math.cos(angle - gesture.angle))
-  const elapsed = Math.max(.008, (now - gesture.lastMove) / 1000)
-  gesture.velocity = clampFlick(delta / elapsed)
+  const elapsed = Math.max(0, (now - gesture.lastMove) / 1000)
   gesture.settled = false
   gesture.angle = angle
   gesture.lastMove = now
@@ -564,8 +560,10 @@ function dragging(e) {
   gesture.y = y
   const { direction, coins, merges } = game
   const queued = game.queue.length
-  dragBelt(game, delta, gesture.velocity, effects)
-  if (Math.abs(gesture.velocity) >= flickThreshold) tutorialFlicked = true
+  const applied = dragBelt(game, delta, elapsed, effects)
+  gesture.velocity = game.beltSpeed
+  gesture.travel += Math.abs(applied)
+  if (gesture.travel >= .18) tutorialPositioned = true
   if (game.direction !== direction || game.coins !== coins || game.merges !== merges || game.queue.length !== queued) refresh()
 }
 function grab(e) {
@@ -577,7 +575,7 @@ function grab(e) {
   const slot = button ? -1 : stage.slotAt(game, x, y, true)
   e.preventDefault()
   gesture = { id: e.pointerId, card, unit: game.slots[slot], startX: x, startY: y, x, y, started: now,
-    startedReceived: performance.now(), lastMove: now, lastReceived: performance.now(), angle: card < 0 ? angleAt(x, y) : null, velocity: 0, moving: false, previewed: false }
+    startedReceived: performance.now(), lastMove: now, lastReceived: performance.now(), angle: card < 0 ? angleAt(x, y) : null, velocity: 0, travel: 0, moving: false, previewed: false }
   const handle = button || world
   handle.setPointerCapture(e.pointerId)
   messageUntil = 0
@@ -585,7 +583,7 @@ function grab(e) {
 function release(e) {
   if (gesture?.id !== e.pointerId) return
   const now = eventTime(e)
-  dragging(e)
+  dragging(e, true)
   if (gesture.card >= 0) showHold(now)
   const finished = gesture
   gesture = null
@@ -594,7 +592,6 @@ function release(e) {
   } else if (finished.moving) {
     const speed = now - finished.lastMove > 125 ? 0 : finished.velocity
     releaseBelt(game, speed, effects)
-    if (Math.abs(speed) >= flickThreshold) tutorialFlicked = true
   } else {
     selectedCard = -1
     const unit = game.slots.includes(finished.unit) ? finished.unit : null
@@ -645,7 +642,7 @@ el('start').onclick = () => {
   if (game.phase !== 'battle') { refresh(); return }
   if (!retryUsed) {
     waveSnapshot = snapshot
-    snapshotTutorialFlicked = tutorialFlicked
+    snapshotTutorialPositioned = tutorialPositioned
     snapshotMergeDelay = firstMergeAt === null ? null : Math.max(0, 1.1 - (time - firstMergeAt))
   }
   cue(250, 550, .23)
@@ -698,10 +695,10 @@ function beginAttempt(options = {}) {
   game = newGame(attemptOptions)
   waveSnapshot = null
   retryUsed = false
-  snapshotTutorialFlicked = false
+  snapshotTutorialPositioned = false
   snapshotMergeDelay = null
   firstMergeAt = null
-  tutorialFlicked = false
+  tutorialPositioned = false
   resetPresentation()
 }
 el('restart').onclick = () => beginAttempt(attemptOptions)
@@ -710,7 +707,7 @@ el('retry').onclick = () => {
   game = waveSnapshot
   waveSnapshot = null
   retryUsed = true
-  tutorialFlicked = snapshotTutorialFlicked
+  tutorialPositioned = snapshotTutorialPositioned
   firstMergeAt = snapshotMergeDelay === null ? null : snapshotMergeDelay - 1.1
   resetPresentation()
   message('Wave reset. Retry used for this base.')

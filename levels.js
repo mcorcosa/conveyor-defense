@@ -159,7 +159,7 @@ export function onDefeat(game, foe) {
       ...foe, kind: g, x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, angle, dist,
       hp: total, total, size: .43, speed: foe.speed * 1.25, damage: 1, reward: 2,
       armor: 0, slow: 0, slowFactor: .4, freeze: 0, poison: 0, hit: 0, age: 0, attack: .65,
-      chill: 0, poisonTick: 0, poisonDps: 0, lastType: undefined, repelled: false
+      chill: 0, poisonTick: 0, poisonDps: 0, lastType: undefined
     })
   }
 }

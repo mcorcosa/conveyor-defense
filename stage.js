@@ -256,7 +256,7 @@ function landscape(b, base) {
   flush()
 }
 
-function warrior(b, unit, pos, time, lift, size = 1, floor = .39, speed = 0) {
+function warrior(b, unit, pos, time, lift, size = 1, floor = .39) {
   const { put, origin } = b
   const { type, level } = unit
   const kick = unit.kick || 0
@@ -267,12 +267,7 @@ function warrior(b, unit, pos, time, lift, size = 1, floor = .39, speed = 0) {
   const tier = level >= 7 ? 3 : level >= 5 ? 2 : level >= 3 ? 1 : 0
   const yaw = unit.aim ?? Math.sin(pos.angle) * .34 + .14
   const bounce = .04 * Math.sin(time * 4 + pos.angle * 4)
-  const lean = Math.min(1, Math.max(0, (Math.abs(speed) - .8) / 5)) * .27
-  const dx = -Math.cos(pos.angle) + Math.sign(speed) * .6 * Math.sin(pos.angle)
-  const dz = -Math.sin(pos.angle) - Math.sign(speed) * .6 * Math.cos(pos.angle)
-  origin(pos.x, floor + bounce * size + lift, pos.z, yaw, (.93 + level * .064) * size,
-    kick * .10 - lean * (Math.cos(yaw) * dx - Math.sin(yaw) * dz),
-    lean * (Math.sin(yaw) * dx + Math.cos(yaw) * dz))
+  origin(pos.x, floor + bounce * size + lift, pos.z, yaw, (.93 + level * .064) * size, kick * .10)
   for (const side of [-1, 1]) {
     put(teamNavy, side * .2, .16, 0, .34, .35, .44)
     put(teamWhite, side * .46, .76, .07, .29, .45, .4)
@@ -394,19 +389,15 @@ function warrior(b, unit, pos, time, lift, size = 1, floor = .39, speed = 0) {
   }
 }
 
-function monster(b, unit, time, flight) {
+function monster(b, unit, time) {
   const { put, origin } = b
   const kind = unit.kind || (unit.size > 1.6 ? 'boss' : unit.size > .95 ? 'brute' : unit.size < .68 ? 'runner' : 'grunt')
   const stride = unit.freeze > 0 ? 0 : Math.sin(time * (unit.slow ? 5 : 12) + unit.angle * 4)
   const color = unit.hit ? 0xffa05b : hostileColors[kind]
   const horn = 0x492033
   const step = Math.max(0, Math.min(.34, 1.3 - Math.abs(unit.dist - radius)))
-  const t = flight ? Math.min(1, flight.age / .36) : 1
-  const jump = Math.sin(t * Math.PI) * (flight?.dead ? 1.18 : .95)
-  const x = flight ? flight.x + (unit.x - flight.x) * t : unit.x
-  const z = flight ? flight.z + (unit.z - flight.z) * t : unit.z
-  origin(x, .06 + step + Math.abs(stride) * .11 + jump, z, -Math.PI / 2 - unit.angle,
-    unit.size || .77, stride * .11 + (flight?.dead ? t * 2.7 : jump * .37), jump * -.35)
+  origin(unit.x, .06 + step + Math.abs(stride) * .11, unit.z, -Math.PI / 2 - unit.angle,
+    unit.size || .77, stride * .11)
   const runner = kind === 'runner'
   const heavy = kind === 'brute' || kind === 'boss'
   const width = runner ? .61 : heavy ? 1.12 : .91
@@ -553,9 +544,6 @@ export function createStage(canvas) {
   const pulses = []
   const leaps = new Map()
   const transfers = []
-  const repels = new Map()
-  const deadRepels = []
-  const spinWaves = []
   let visualTime = 0
   let nextLanding = 0
   let effectSeed = 14392
@@ -570,24 +558,6 @@ export function createStage(canvas) {
   }
   function impact(event, pos, unit, target) {
     if (event === 'hit') return
-    if (event === 'spin') {
-      if (spinWaves.length >= 4) spinWaves.shift()
-      spinWaves.push({ age: 0 })
-      return
-    }
-    if (event === 'repel') {
-      if (repels.size >= maxEnemies) repels.delete(repels.keys().next().value)
-      repels.set(unit, { x: pos.x, z: pos.z, age: 0 })
-      return
-    }
-    if (event === 'kill' && repels.has(pos)) {
-      const flight = repels.get(pos)
-      repels.delete(pos)
-      if (deadRepels.length < 12) {
-        deadRepels.push({ unit: { ...pos, hit: 0 }, flight: { ...flight, dead: true } })
-        return
-      }
-    }
     if (event === 'board' || event === 'link') {
       const source = event === 'board' ? queuePosition(0) : pos
       const destination = event === 'board' ? pos : target
@@ -772,43 +742,21 @@ export function createStage(canvas) {
         .26, .26, .26, time * 3, 0, a, 'rock')
     }
   }
-  function beltMotion(game, speed) {
-    const direction = Math.sign(speed) || game.direction || 1
-    const effort = Math.min(1, Math.abs(speed) / 7)
+  function beltMotion(game) {
+    const direction = game.direction || 1
     for (let i = 0; i < 24; i++) {
       const a = game.angle + (i + .5) * TAU / 24
       const outer = radius + .74
       origin(outer * Math.cos(a), .35, outer * Math.sin(a), -a)
-      put(0x89968a, 0, 0, 0, .13, .025, .24 + effort * .14)
+      put(0x89968a, 0, 0, 0, .13, .025, .24)
     }
     for (let i = 0; i < 12; i++) {
       const a = game.angle + (i + .5) * TAU / 12
       origin(radius * Math.cos(a), .34, radius * Math.sin(a), Math.PI / 2 - a)
       for (const sign of [-1, 1]) {
-        put(game.spinning ? 0xbecab8 : 0x929e8f, 0, .018, sign * .19, .075 + effort * .025, .035, .44,
+        put(0x929e8f, 0, .018, sign * .19, .075, .035, .44,
           0, 0, sign * direction * .48)
       }
-      if (effort > .3) {
-        const r = radius + 1.06, tail = a - direction * (.09 + effort * .22)
-        origin()
-        beam(game.spinning ? 0xe7dcb6 : 0xa2b4a1, r * Math.cos(a), r * Math.sin(a),
-          r * Math.cos(tail), r * Math.sin(tail), .47, .075 + effort * .07)
-      }
-    }
-  }
-  function drawSpinWaves(dt) {
-    origin()
-    for (let i = spinWaves.length - 1; i >= 0; i--) {
-      const wave = spinWaves[i]
-      wave.age += dt
-      const t = wave.age / .44
-      if (t >= 1) {
-        spinWaves.splice(i, 1)
-        continue
-      }
-      const r = radius + .95 + 3.2 * (1 - (1 - t) ** 2)
-      put(0xe4ddbb, 0, .48, 0, r, r, 1, 0, -Math.PI / 2, 0, 'ring')
-      put(0xffe6a3, 0, .52, 0, r - .24, r - .24, 1, 0, -Math.PI / 2, 0, 'ring')
     }
   }
   function draw(game, time, dt, drag, offer, selectedUnit) {
@@ -824,10 +772,9 @@ export function createStage(canvas) {
       if (remaining <= dt) leaps.delete(unit)
       else leaps.set(unit, remaining - dt)
     }
-    const speed = Number.isFinite(game.spinSpeed) ? game.spinSpeed : (game.direction || 1) * .46
     const { hidden, pending } = drawTransfers(game, time)
     drawDock(game, time)
-    beltMotion(game, speed)
+    beltMotion(game)
     game.slots.forEach((unit, i) => {
       const pos = slotPosition(game, i)
       const selected = unit && unit === selectedUnit
@@ -843,7 +790,7 @@ export function createStage(canvas) {
       if (unit && !hidden.has(unit)) {
         const jump = Math.sin(Math.PI * (leaps.get(unit) || 0) / .52) * .81
         const model = pending.has(unit) ? { ...unit, level: pending.get(unit) } : unit
-        warrior(moving, model, pos, time, jump, 1, .39, speed)
+        warrior(moving, model, pos, time, jump, 1, .39)
         const armorHeight = 1.48 + unit.level * .055 + jump
         if (unit.commanderBuff > 0) {
           origin(pos.x, armorHeight, pos.z, time * .5)
@@ -876,22 +823,7 @@ export function createStage(canvas) {
       }
     })
     if (game.overdrive > 0) overdriveFort(time)
-    drawSpinWaves(dt)
-    for (const [foe, flight] of repels) {
-      flight.age += dt
-      if (flight.age >= .36) repels.delete(foe)
-    }
-    for (const foe of game.enemies) monster(moving, foe, time, repels.get(foe))
-    for (let i = deadRepels.length - 1; i >= 0; i--) {
-      const { unit, flight } = deadRepels[i]
-      flight.age += dt
-      if (flight.age >= .36) {
-        debris('kill', unit)
-        deadRepels.splice(i, 1)
-      } else {
-        monster(moving, unit, time, flight)
-      }
-    }
+    for (const foe of game.enemies) monster(moving, foe, time)
     const mines = new Set(game.mines || [])
     for (const mine of mines) mineModel(mine, time)
     if (game.phase === 'battle' && mines.size < 48) {
@@ -981,8 +913,7 @@ export function createStage(canvas) {
   }
   function reset() {
     particles.length = pulses.length = 0
-    transfers.length = spinWaves.length = deadRepels.length = 0
-    repels.clear()
+    transfers.length = 0
     visualTime = nextLanding = 0
     effectSeed = 14392
     leaps.clear()

@@ -30,10 +30,10 @@ const overdriveDuration = 8
 const overdriveDamage = .25
 const overdriveSpeed = .45
 const station = { x: 0, z: radius, angle: Math.PI / 2 }
-const maxSpinSpeed = 7
-const extremeSpeed = 3.5
+export const maxBeltSpeed = 2.4
+const coastDuration = .45
 const normalSpeed = game => game.phase === 'prep' ? .85 : .46
-const clampSpeed = speed => Math.max(-maxSpinSpeed, Math.min(maxSpinSpeed, speed))
+const clampSpeed = speed => Math.max(-maxBeltSpeed, Math.min(maxBeltSpeed, speed))
 const wrap = angle => ((angle % TAU) + TAU) % TAU
 const noEffects = () => {}
 const levelBand = level => Math.floor((level - 1) / 2)
@@ -182,7 +182,7 @@ export function newGame({ base = 1, loadout = [0, 2, 1], bonusCoins = 0, damageB
   return {
     base, phase: 'prep', wave: 0, hp: maxHP, maxHP, coins: 60 + bonusCoins, kills: 0,
     slots: Array(12).fill(null), offers: [...deck], loadout: deck, enemies: [], mines: [], angle: 0,
-    direction: 1, queue: [], spinSpeed: .85, draggingBelt: false, spinning: false, spinArmed: true,
+    direction: 1, queue: [], beltSpeed: .85, draggingBelt: false,
     spawned: 0, cooldown: 0, damageBonus, style: 0, overdrive: 0, overdrives: 0,
     merges: 0, peakLevel: 0, damageTaken: 0, inactivity: 0, combo: 0, comboTime: 0
   }
@@ -194,7 +194,7 @@ export function startWave(game) {
   game.cooldown = 0
   game.inactivity = 0
   game.phase = 'battle'
-  if (!game.draggingBelt && Math.abs(game.spinSpeed) <= .85) game.spinSpeed = game.direction * normalSpeed(game)
+  if (!game.draggingBelt && Math.abs(game.beltSpeed) <= .85) game.beltSpeed = game.direction * normalSpeed(game)
   for (const unit of game.slots) {
     if (!unit) continue
     unit.reload = .1
@@ -305,48 +305,27 @@ function rotateBelt(game, delta, effects) {
   game.angle = wrap(finish)
 }
 
-function repelNearby(game, effects) {
-  for (let i = 0, count = game.enemies.length; i < count; i++) {
-    const foe = game.enemies[i]
-    if (foe.hp <= 0 || foe.repelled || Math.abs(foe.dist - radius) > 1.65) continue
-    foe.repelled = true
-    const previous = { x: foe.x, z: foe.z }
-    pushBack(foe, 2.25)
-    effects('repel', previous, foe)
-    hit(game, foe, 22 + game.base * 2, -1, effects)
-  }
-  game.enemies = game.enemies.filter(foe => foe.hp > 0)
-}
-function updateSpin(game, effects) {
-  const speed = Math.abs(game.spinSpeed)
-  game.spinning = speed >= extremeSpeed
-  if (!game.draggingBelt && speed <= normalSpeed(game) + .35) game.spinArmed = true
-  if (!game.spinning || !game.spinArmed) return
-  game.spinArmed = false
-  if (game.phase === 'battle') {
-    effects('spin', { x: 0, z: 0 })
-    repelNearby(game, effects)
-  }
-}
-export function dragBelt(game, deltaRadians, signedRadiansPerSec, effects = noEffects) {
-  if (game.phase !== 'prep' && game.phase !== 'battle') return
+export function dragBelt(game, deltaRadians, elapsedSeconds, effects = noEffects) {
+  if (game.phase !== 'prep' && game.phase !== 'battle') return 0
   game.draggingBelt = true
-  game.spinSpeed = Number.isFinite(signedRadiansPerSec) ? clampSpeed(signedRadiansPerSec) : 0
-  game.direction = Math.sign(game.spinSpeed || deltaRadians) || game.direction
-  updateSpin(game, effects)
-  rotateBelt(game, deltaRadians, effects)
+  const elapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, Math.min(.1, elapsedSeconds)) : 0
+  const requested = Number.isFinite(deltaRadians) ? deltaRadians : 0
+  game.beltSpeed = elapsed ? clampSpeed(requested / elapsed) : 0
+  const applied = game.beltSpeed * elapsed
+  game.direction = Math.sign(applied) || game.direction
+  rotateBelt(game, applied, effects)
+  return applied
 }
 export function releaseBelt(game, signedRadiansPerSec, effects = noEffects) {
-  if (game.phase !== 'prep' && game.phase !== 'battle') return
   game.draggingBelt = false
+  if (game.phase !== 'prep' && game.phase !== 'battle') return
   const speed = Number.isFinite(signedRadiansPerSec) ? clampSpeed(signedRadiansPerSec) : 0
   game.direction = Math.sign(speed) || game.direction
-  game.spinSpeed = game.direction * Math.max(Math.abs(speed), normalSpeed(game))
-  updateSpin(game, effects)
+  game.beltSpeed = game.direction * Math.max(Math.abs(speed), normalSpeed(game))
 }
 export function reverseBelt(game) {
   game.direction *= -1
-  game.spinSpeed *= -1
+  game.beltSpeed *= -1
 }
 export function move(game, from, to, effects = noEffects) {
   const { slots } = game
@@ -679,13 +658,14 @@ export function tick(game, dt, effects = noEffects) {
   refundImpossibleHeads(game)
   if (!game.draggingBelt) {
     const normal = normalSpeed(game)
-    const previous = Math.abs(game.spinSpeed)
-    const next = Math.max(normal, previous - (maxSpinSpeed - normal) * dt / 2)
-    const traveled = Math.max(normal, (previous + next) / 2) * game.direction * dt
-    game.spinSpeed = next * game.direction
-    rotateBelt(game, traveled, effects)
+    const excess = Math.max(0, Math.abs(game.beltSpeed) - normal)
+    const deceleration = (maxBeltSpeed - normal) / coastDuration
+    const settling = Math.min(dt, excess / deceleration)
+    const remaining = Math.max(0, excess - deceleration * settling)
+    const traveled = normal * dt + (excess + remaining) * settling / 2
+    game.beltSpeed = (normal + remaining) * game.direction
+    rotateBelt(game, traveled * game.direction, effects)
   }
-  updateSpin(game, effects)
   if (game.phase === 'prep') return
   if (game.overdrive > 0) {
     game.overdrive = Math.max(0, game.overdrive - dt)
@@ -702,15 +682,13 @@ export function tick(game, dt, effects = noEffects) {
     return
   }
   updateMines(game, dt, effects)
-  const attackDt = dt * Math.max(0, Math.min(1, (extremeSpeed - Math.abs(game.spinSpeed)) / (extremeSpeed - normalSpeed(game))))
   game.slots.forEach((unit, i) => {
     if (!unit || unit.type === 7) return
     unit.kick = Math.max(0, unit.kick - dt * 5)
-    if (!attackDt) return
-    unit.reload -= attackDt
+    unit.reload -= dt
     const pos = slotPosition(game, i)
     if (unit.type === 0) {
-      updateShooter(game, unit, pos, attackDt, effects)
+      updateShooter(game, unit, pos, dt, effects)
       return
     }
     if (unit.reload > 0) return

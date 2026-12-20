@@ -161,7 +161,6 @@ button:disabled { filter: saturate(.35) brightness(.77); cursor: default }
 .store { position: relative }
 #queue-status { min-height: 1.5em; width: 7em; margin: 0 auto .5rem; border-radius: .65rem; background: #17273fe6; padding: .3em .55em; color: #d7edff; font-size: clamp(10px, 1.05rem, 14px); white-space: nowrap; font-variant-numeric: tabular-nums }
 #queue-status.full { color: #ffe16a; background: #643e22 }
-#hint.spinning { background: #9c4221; color: #fff0a2; box-shadow: 0 0 0 2px #ffc758 }
 #inspect-sell { display: block; width: 100%; margin-top: 6px; min-height: 30px; background: linear-gradient(#d76245, #9a3040); font-size: 12px; }
 .card {
   touch-action: none;
