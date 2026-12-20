@@ -19,7 +19,7 @@ function harness() {
         toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name) },
         add(name) { classes.add(name) }, remove(name) { classes.delete(name) }, contains(name) { return classes.has(name) }
       },
-      setAttribute() {}, append(...children) { this.children.push(...children) },
+      setAttribute() {}, setPointerCapture() {}, closest(selector) { return selector === '.card' && this.className === 'card' ? this : null }, append(...children) { this.children.push(...children) },
       after() {}, remove() {}, getBoundingClientRect() { return { top: 620, bottom: 60, left: 100, right: 180, width: 80, height: 80 } },
       get firstElementChild() { return this.children[0] ??= node() },
       get lastElementChild() { return this.children[1] ??= node() }
@@ -30,9 +30,10 @@ function harness() {
     if (!elements.has(id)) elements.set(id, node())
     return elements.get(id)
   }
-  const callbacks = { victory: 0, map: 0, active: false, forceWin: false }
+  const callbacks = { victory: 0, map: 0, active: false, forceWin: false, slot: -1 }
   const stage = {
-    reset() {}, resize() {}, impact() {}, draw() {}, project: () => ({ x: 195, y: 300 })
+    reset() {}, resize() {}, impact() {}, draw() {}, slotAt: () => callbacks.slot,
+    project: (x, y, z) => ({ x: 195 + x * 22, y: 300 + z * 14 - y * 10 })
   }
   const context = vm.createContext({ ...battle, bases, structuredClone, performance, innerWidth: 390,
     document: { getElementById, createElement: node, querySelectorAll: () => [], addEventListener() {} },
@@ -53,6 +54,7 @@ function harness() {
   getElementById('inspection').hidden = true
   vm.runInContext(source, context)
   const run = script => vm.runInContext(script, context)
+  run(`var pointer = (target, x, y, timeStamp) => ({ target, clientX: x, clientY: y, timeStamp, pointerId: 1, button: 0, isPrimary: true, preventDefault() {} })`)
   return { run, callbacks, el: getElementById }
 }
 
@@ -75,15 +77,17 @@ test('repair is limited to prep after wave one and caps HP', () => {
 
 test('retry restores exact prep state once; restart retains base and perks', () => {
   const { run, el } = harness()
-  run('beginAttempt({base: 2, loadout: [0,2,1], bonusCoins: 20, bonusHP: 10}); buy(game, 0, 0)')
+  run('beginAttempt({base: 2, loadout: [0,2,1], bonusCoins: 20, bonusHP: 10}); purchase(0)')
   const before = run('JSON.stringify(game)')
   el('start').onclick()
   assert.equal(run('game.phase'), 'battle')
-  run('game.hp = 0; game.phase = "lost"; game.coins += 999; game.slots[0] = null; refresh()')
+  run('game.hp = 0; game.phase = "lost"; game.coins += 999; game.slots[0] = null; tutorialFlicked = true; firstMergeAt = 8; refresh()')
   assert.equal(el('retry').hidden, false)
   el('retry').onclick()
   assert.equal(run('JSON.stringify(game)'), before)
   assert.equal(run('retryUsed'), true)
+  assert.equal(run('tutorialFlicked'), false)
+  assert.equal(run('firstMergeAt'), null)
   el('start').onclick()
   run('game.hp = 0; game.phase = "lost"; refresh()')
   assert.equal(el('retry').hidden, true)
@@ -97,7 +101,7 @@ test('retry restores exact prep state once; restart retains base and perks', () 
 
 test('victory routes once and pauses the battle while the campaign is active', () => {
   const { run, callbacks, el } = harness()
-  run('buy(game, 0, 0)')
+  run('purchase(0)')
   el('start').onclick()
   callbacks.forceWin = true
   run('frame(last + 50); frame(last + 50)')
@@ -120,11 +124,11 @@ test('support cannot consume the opening budget or leave the belt without an att
   assert.equal(el('start').disabled, true)
   run('selectOffer(1); refreshInspection()')
   assert.equal(el('inspect-damage').textContent, battle.damageRange({ type: 0, level: 1, damageBonus: .2 }).join('–'))
-  run('purchase(1, 0); purchase(0, 1); refresh()')
-  assert.equal(run('canSell(0)'), false)
-  assert.equal(run('canSell(1)'), true)
+  run('purchase(1); purchase(0); dragBelt(game, Math.PI, .8); releaseBelt(game, 0); refresh()')
+  assert.equal(run('canSell(game.slots.findIndex(unit => unit?.type === 0))'), false)
+  assert.equal(run('canSell(game.slots.findIndex(unit => unit?.type === 7))'), true)
   assert.equal(el('start').disabled, false)
-  run('selectedUnit = game.slots[0]; refreshInspection(); selectedUnit.commanderBuff = .4; refreshInspection()')
+  run('selectedUnit = game.slots.find(unit => unit?.type === 0); refreshInspection(); selectedUnit.commanderBuff = .4; refreshInspection()')
   assert.equal(el('inspect-damage').textContent, battle.damageRange({ type: 0, level: 1, damageBonus: .2, commanderBuff: .4 }).join('–'))
 })
 
@@ -156,28 +160,16 @@ test('damage display rounds without losing internal precision and displaces coin
   assert.equal(run('damageLabel(8.29)'), '8.3')
 })
 
-test('tutorial hand follows actual prep actions and adapts to skipped or alternate gestures', () => {
+test('tutorial teaches queue, station merge then flick, and Ice before wave two', () => {
   const { run, el } = harness()
   const step = () => run('tutorialStep()?.kind')
   assert.equal(step(), 'offer')
-  assert.match(el('hint').textContent, /first warrior/)
-  run('selectOffer(0); refresh()')
-  assert.equal(step(), 'slot')
-  assert.equal(run('tutorialStep().target'), 0)
-  run('purchase(0, 0); refresh()')
-  assert.equal(step(), 'offer')
-  run('selectOffer(0); refresh()')
-  assert.equal(run('tutorialStep().target'), 3)
-  run('purchase(0, 3); refresh()')
-  assert.equal(step(), 'merge')
-  run('updateTutorial(guideSince + 900); hint()')
-  assert.equal(el('tutorial-hand').dataset.action, 'drag')
-  assert.match(el('hint').textContent, /matching Shooter/)
+  assert.match(el('hint').textContent, /Defend your base/)
   run('activePointers.add(1); updateTutorial()')
   assert.equal(el('tutorial-hand').hidden, true)
   run('activePointers.clear(); updateTutorial()')
   assert.equal(el('tutorial-hand').hidden, false)
-  run('move(game, 0, 3); refresh()')
+  run('purchase(0)')
   assert.equal(step(), 'start')
   assert.equal(el('tutorial-hand').dataset.side, 'above')
   el('world').clientWidth = 844
@@ -190,18 +182,80 @@ test('tutorial hand follows actual prep actions and adapts to skipped or alterna
   assert.equal(el('tutorial-hand').hidden, true)
   run('clearSelection(); refresh()')
   el('start').onclick()
+  assert.equal(run('game.phase'), 'battle')
+  assert.equal(step(), 'offer')
+  run('purchase(0)')
+  assert.equal(step(), 'wait')
+  assert.equal(el('tutorial-hand').hidden, true)
+  run('dragBelt(game, Math.PI, 1, effects); releaseBelt(game, 0, effects); refresh()')
+  assert.ok(run('game.merges > 0'))
+  assert.equal(step(), 'wait')
+  run('time += 1.11; updateTutorial(); hint()')
+  assert.equal(step(), 'flick')
+  run('updateTutorial(guideSince + 600); hint()')
+  assert.equal(el('tutorial-hand').dataset.action, 'drag')
+  run('tutorialFlicked = true; updateTutorial()')
   assert.equal(el('tutorial-hand').hidden, true)
   run('game.phase = "prep"; game.loadout.push(2); game.offers.push(2); refresh()')
   assert.equal(step(), 'offer')
-  run('selectOffer(1); refresh()')
-  assert.equal(step(), 'slot')
-  const iceTarget = run('tutorialStep().target')
-  run(`purchase(1, ${iceTarget}); refresh()`)
+  run('purchase(1)')
   assert.equal(el('tutorial-hand').hidden, true)
-  run('beginAttempt({base: 1}); purchase(0, 0); purchase(0, 0); refresh()')
-  assert.equal(step(), 'start') // direct shop merge skips the drag lesson
-  run('selectedUnit = game.slots[0]; refresh()')
-  assert.equal(el('tutorial-hand').hidden, true)
+  run('el("restart").onclick()')
+  assert.equal(run('tutorialFlicked'), false)
+  assert.equal(run('firstMergeAt'), null)
   run('beginAttempt({base: 2, loadout: [0,2,1]})')
   assert.equal(el('tutorial-hand').hidden, true)
+})
+
+test('offer tap buys once, hold previews free, queue full refuses payment', () => {
+  const { run, el } = harness()
+  run('grab(pointer(cards[0], 100, 100, 0)); release(pointer(cards[0], 100, 100, 100))')
+  assert.equal(run('game.coins'), 40)
+  assert.equal(run('game.queue.length'), 1)
+  run('grab(pointer(cards[0], 100, 100, 200)); showHold(700); release(pointer(cards[0], 100, 100, 750))')
+  assert.equal(el('inspection').hidden, false)
+  assert.equal(run('game.coins'), 40)
+  run('game.coins = 100; purchase(0); purchase(0); purchase(0)')
+  assert.equal(run('game.queue.length'), 3)
+  assert.equal(run('game.coins'), 60)
+  assert.match(el('hint').textContent, /Queue full/)
+})
+
+test('belt turns both ways, preserves a delayed flick, and pause cancels a held belt', () => {
+  const { run, el } = harness()
+  run(`var right = stage.project(radius,.25,0), front = stage.project(0,.25,radius);
+    grab(pointer(world,right.x,right.y,1000)); dragging(pointer(world,front.x,front.y,1200))`)
+  assert.equal(run('game.draggingBelt'), true)
+  assert.equal(run('game.direction'), 1)
+  assert.ok(run('game.spinSpeed >= 3.5'))
+  run('gesture.lastReceived -= 200; frame(last + 50)')
+  assert.equal(run('game.spinSpeed'), 0)
+  run('release(pointer(world, front.x + .1, front.y, 1285))')
+  assert.ok(run('game.spinSpeed >= 3.5'))
+  assert.equal(run('game.draggingBelt'), false)
+  run('grab(pointer(world,front.x,front.y,2000)); dragging(pointer(world,right.x,right.y,2200))')
+  assert.equal(run('game.direction'), -1)
+  el('pause').onclick()
+  assert.equal(run('gesture'), null)
+  assert.equal(run('game.draggingBelt'), false)
+  assert.ok(run('Math.abs(game.spinSpeed) < 3.5'))
+})
+
+test('same-station chain uses one final popup', () => {
+  const { run, el } = harness()
+  run('effects("merge", {x: 0, z: radius}, {type: 0, level: 2}); effects("merge", {x: 0, z: radius}, {type: 0, level: 3})')
+  assert.equal(run('mergeFeedback.label.textContent'), 'Volley 3! · 2× chain')
+  assert.equal(run('mergeFeedback.count'), 2)
+  assert.equal(run('mergeFeedback.label.style.left'), '50%')
+  assert.equal(run('mergeFeedback.label.classList.contains("compact")'), false)
+  el('world').clientWidth = 844
+  el('world').clientHeight = 390
+  run('resize()')
+  assert.equal(run('mergeFeedback.label.classList.contains("compact")'), true)
+  assert.equal(el('hint').classList.contains('merge-notice'), true)
+  run('var previous = mergeFeedback.label; time += .2; effects("merge", {x:0,z:radius}, {type:0,level:4}); previous.onanimationend()')
+  assert.equal(run('mergeFeedback.label.textContent'), 'Volley 4!')
+  run('mergeFeedback.label.onanimationend()')
+  assert.equal(run('mergeFeedback'), null)
+  assert.equal(el('hint').classList.contains('merge-notice'), false)
 })

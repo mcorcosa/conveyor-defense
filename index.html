@@ -46,20 +46,21 @@
     <div id="inspect-crit"></div>
     <div id="inspect-ability"></div>
     <div id="inspect-merge"></div>
+    <button id="inspect-sell" hidden>Sell warrior</button>
   </aside>
   <footer id="controls">
     <div id="intel">
       <div id="preview" class="plate"><strong id="preview-title"></strong><span id="preview-text"></span></div>
       <button id="repair" hidden>Repair +25 HP <span><i class="coin"></i> 20</span></button>
     </div>
-    <div id="hint" role="status">Drag matching warriors together to merge</div>
+    <div id="hint" role="status">Defend the base! Tap warriors to recruit.</div>
     <div class="dock">
       <button id="reverse" title="Reverse the conveyor" aria-label="Reverse conveyor">
         <span id="arrow">↻</span><b>Reverse</b>
       </button>
       <div class="store">
+        <div id="queue-status" aria-live="polite">QUEUE 0 / 3</div>
         <div id="shop"></div>
-        <div id="sell" hidden></div>
       </div>
       <button id="start"><span class="play"></span><b>Start wave</b></button>
     </div>
@@ -75,7 +76,6 @@
       </svg>
     </span>
   </div>
-  <div id="ghost" hidden></div>
   <div id="overlay" hidden>
     <section>
       <h1 id="title"></h1>

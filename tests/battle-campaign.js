@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { buy, canBuy, classes, match, maxLevel, move, newGame, sell, sellValue, startWave, tick } from '../battle.js'
+import { canQueue, classes, enqueue, maxLevel, newGame, startWave, tick } from '../battle.js'
 import { awardVictory, battleOptions, buyUpgrade, canBuyUpgrade, newProgress, setLoadout, stars, warriorUpgrades } from '../progress.js'
 
 const step = 1 / 30
@@ -40,99 +40,26 @@ function highestLevel(game) {
 }
 
 function countType(game, type) {
-  return game.slots.filter(unit => unit?.type === type).length
-}
-
-function chooseEmpty(game) {
-  let best = -1
-  let distance = -1
-  const size = game.slots.length
-  for (let i = 0; i < size; i++) {
-    if (game.slots[i]) continue
-    const gap = Math.min(size, ...game.slots.map((unit, j) => unit ? Math.min(Math.abs(i - j), size - Math.abs(i - j)) : size))
-    if (gap > distance) {
-      best = i
-      distance = gap
-    }
-  }
-  return best
-}
-
-function mergeChoice(game, focus) {
-  let best = null
-  for (let from = 0; from < game.slots.length; from++) {
-    for (let to = from + 1; to < game.slots.length; to++) {
-      if (!match(game.slots[from], game.slots[to])) continue
-      const { type, level } = game.slots[from]
-      const result = level + 1
-      const score = result * 10 + (result % 2 ? 3 : 0) + (type === focus ? 5 : 0)
-      if (!best || score > best.score) best = { from, to, result, score }
-    }
-  }
-  return best
-}
-
-function purchaseChoice(game, focus, desired, loadout, peakMode) {
-  const empty = chooseEmpty(game)
-  const attackers = game.slots.filter(unit => unit && unit.type !== 7).length
-  let best = null
-  game.offers.forEach((type, card) => {
-    const existing = countType(game, type)
-    const missing = loadout.includes(type) && !existing
-    const same = game.slots.findIndex(unit => unit?.type === type && unit.level === 1)
-    let typeScore = (type === focus ? peakMode ? 30 : 5 : 0) + (missing ? peakMode ? 10 : 20 : 0)
-    if (type === 7 && attackers < 3) typeScore -= 45
-    const choices = [
-      { target: empty, score: typeScore + (population(game) < desired ? 12 : 1) },
-      { target: same, score: typeScore + (population(game) < desired ? 2 : 12) }
-    ]
-    for (const choice of choices) {
-      if (!canBuy(game, card, choice.target)) continue
-      if (!best || choice.score > best.score) best = { card, ...choice }
-    }
-  })
-  return best
+  return game.slots.filter(unit => unit?.type === type).length + game.queue.filter(queued => queued === type).length
 }
 
 function strategy(game, wave, loadout, effects, peakMode) {
   const focus = loadout[0]
-  const desired = Math.min(game.slots.length, peakMode ? 5 : Math.min(8, wave + 3))
-  const occupied = population(game)
-  const merge = mergeChoice(game, focus)
-  const purchase = purchaseChoice(game, focus, desired, loadout, peakMode)
-  // Keep coverage while assembling higher-level towers. If space is scarce,
-  // use the best merge to make room for the next recruit.
-  if (merge && (occupied > desired || occupied >= desired && merge.result >= 3 || !purchase && occupied > 2)) {
-    assert.equal(move(game, merge.from, merge.to, effects), 'merge')
-    return 'merge'
-  }
-  if (purchase) {
-    assert.equal(buy(game, purchase.card, purchase.target, effects), purchase.target)
-    return 'buy'
-  }
-  if (peakMode && occupied === game.slots.length && !merge) {
-    // A belt of different levels can lock up despite ample coins. Make one
-    // normal partial-refund sale of the least valuable non-focus warrior.
-    const candidates = game.slots.flatMap((unit, index) => unit?.type !== focus ? [{ unit, index }] : [])
-    candidates.sort((a, b) => a.unit.level - b.unit.level || a.index - b.index)
-    if (candidates.length) {
-      const { unit, index } = candidates[0]
-      const before = game.coins
-      sell(game, index)
-      if (!game.slots[index]) {
-        assert.equal(game.coins, before + sellValue(unit))
-        return 'sell'
-      }
-    }
-  }
-  return null
+  let best = null
+  game.offers.forEach((type, card) => {
+    if (!canQueue(game, card)) return
+    const existing = countType(game, type)
+    const attackers = game.slots.filter(unit => unit && unit.type !== 7).length
+    let score = (type === focus ? peakMode ? 36 : 20 : 0) + (!existing ? 10 : 0)
+    if (type === 7 && attackers < 2) score -= 45
+    if (!best || score > best.score) best = { card, score }
+  })
+  return best && enqueue(game, best.card) ? 'buy' : null
 }
 
-function buyType(game, type, target, effects) {
+function buyType(game, type) {
   const card = game.offers.findIndex(offer => offer === type)
-  if (!canBuy(game, card, target)) return false
-  assert.equal(buy(game, card, target, effects), target)
-  return true
+  return enqueue(game, card)
 }
 
 function formatNumber(value) {
@@ -172,6 +99,10 @@ export function playBase({ base, loadout = campaignLoadouts[base - 1], seed, cad
     const prepareForInput = () => {
       for (let frame = 0; frame < 18; frame++) advance()
     }
+    const drainQueue = () => {
+      for (let frame = 0; game.queue.length && frame < 1200; frame++) advance()
+      assert.equal(game.queue.length, 0, 'Paid queue clears before wave launch')
+    }
     const act = wave => {
       const result = strategy(game, wave, loadout, effects, peakMode)
       if (result === 'buy') counters.recruits++
@@ -186,22 +117,24 @@ export function playBase({ base, loadout = campaignLoadouts[base - 1], seed, cad
       let prepActions = 0
       if (base === 1 && wave === 1 && !peakMode) {
         assert.equal(population(game), 0, 'Tutorial starts empty')
-        assert.ok(buyType(game, 0, chooseEmpty(game), effects), 'Tutorial starts with affordable Shooter')
+        assert.ok(buyType(game, 0), 'Tutorial starts with affordable Shooter')
         counters.recruits++
         prepActions++
+        drainQueue()
         assert.equal(population(game), 1)
       } else {
         if (base === 1 && wave === 2 && !peakMode) {
-          const shooter = game.slots.findIndex(unit => unit?.type === 0 && unit.level === 1)
-          tutorialMerge = buyType(game, 0, shooter, effects)
-          if (tutorialMerge) { counters.recruits++; prepActions++; prepareForInput() }
-          tutorialIce = buyType(game, 2, chooseEmpty(game), effects)
-          if (tutorialIce) { counters.recruits++; prepActions++; prepareForInput() }
+          tutorialMerge = buyType(game, 0)
+          if (tutorialMerge) { counters.recruits++; prepActions++; drainQueue() }
+          tutorialIce = buyType(game, 2)
+          if (tutorialIce) { counters.recruits++; prepActions++; drainQueue() }
         }
-        while (prepActions < (peakMode ? 100 : 24) && act(wave)) {
-          prepActions++
-          prepareForInput()
+        for (let frame = 0; prepActions < (peakMode ? 100 : 24) && frame < 100; frame++) {
+          if (act(wave)) { prepActions++; prepareForInput(); continue }
+          if (!game.queue.length) break
+          drainQueue()
         }
+        drainQueue()
       }
       assert.ok(population(game), `Base ${base} wave ${wave} needs a recruit`)
       const startUnits = population(game)

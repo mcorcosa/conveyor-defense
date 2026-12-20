@@ -1,5 +1,5 @@
 import * as THREE from './three.module.js'
-import { classes, match, maxEnemies, reach, splash, slotPosition, TAU, radius } from './battle.js'
+import { classes, maxEnemies, reach, splash, slotPosition, TAU, radius } from './battle.js'
 
 // One draw per primitive, including the moving army and its debris.
 const shapes = {
@@ -34,9 +34,9 @@ function batch(scene, limits, dynamic = false) {
     scene.add(mesh)
     pools[key] = mesh
   }
-  function origin(x = 0, y = 0, z = 0, yaw = 0, size = 1, tilt = 0) {
+  function origin(x = 0, y = 0, z = 0, yaw = 0, size = 1, tilt = 0, pitch = 0) {
     pivot.position.set(x, y, z)
-    pivot.rotation.set(0, yaw, tilt, 'YXZ')
+    pivot.rotation.set(pitch, yaw, tilt, 'YXZ')
     pivot.scale.setScalar(size)
     pivot.updateMatrix()
   }
@@ -256,7 +256,7 @@ function landscape(b, base) {
   flush()
 }
 
-function warrior(b, unit, pos, time, lift) {
+function warrior(b, unit, pos, time, lift, size = 1, floor = .39, speed = 0) {
   const { put, origin } = b
   const { type, level } = unit
   const kick = unit.kick || 0
@@ -267,7 +267,12 @@ function warrior(b, unit, pos, time, lift) {
   const tier = level >= 7 ? 3 : level >= 5 ? 2 : level >= 3 ? 1 : 0
   const yaw = unit.aim ?? Math.sin(pos.angle) * .34 + .14
   const bounce = .04 * Math.sin(time * 4 + pos.angle * 4)
-  origin(pos.x, .39 + bounce + lift, pos.z, yaw, .93 + level * .064 + lift * .3, kick * .12)
+  const lean = Math.min(1, Math.max(0, (Math.abs(speed) - .8) / 5)) * .27
+  const dx = -Math.cos(pos.angle) + Math.sign(speed) * .6 * Math.sin(pos.angle)
+  const dz = -Math.sin(pos.angle) - Math.sign(speed) * .6 * Math.cos(pos.angle)
+  origin(pos.x, floor + bounce * size + lift, pos.z, yaw, (.93 + level * .064) * size,
+    kick * .10 - lean * (Math.cos(yaw) * dx - Math.sin(yaw) * dz),
+    lean * (Math.sin(yaw) * dx + Math.cos(yaw) * dz))
   for (const side of [-1, 1]) {
     put(teamNavy, side * .2, .16, 0, .34, .35, .44)
     put(teamWhite, side * .46, .76, .07, .29, .45, .4)
@@ -389,14 +394,19 @@ function warrior(b, unit, pos, time, lift) {
   }
 }
 
-function monster(b, unit, time) {
+function monster(b, unit, time, flight) {
   const { put, origin } = b
   const kind = unit.kind || (unit.size > 1.6 ? 'boss' : unit.size > .95 ? 'brute' : unit.size < .68 ? 'runner' : 'grunt')
   const stride = unit.freeze > 0 ? 0 : Math.sin(time * (unit.slow ? 5 : 12) + unit.angle * 4)
   const color = unit.hit ? 0xffa05b : hostileColors[kind]
   const horn = 0x492033
   const step = Math.max(0, Math.min(.34, 1.3 - Math.abs(unit.dist - radius)))
-  origin(unit.x, .06 + step + Math.abs(stride) * .11, unit.z, -Math.PI / 2 - unit.angle, unit.size || .77, stride * .11)
+  const t = flight ? Math.min(1, flight.age / .36) : 1
+  const jump = Math.sin(t * Math.PI) * (flight?.dead ? 1.18 : .95)
+  const x = flight ? flight.x + (unit.x - flight.x) * t : unit.x
+  const z = flight ? flight.z + (unit.z - flight.z) * t : unit.z
+  origin(x, .06 + step + Math.abs(stride) * .11 + jump, z, -Math.PI / 2 - unit.angle,
+    unit.size || .77, stride * .11 + (flight?.dead ? t * 2.7 : jump * .37), jump * -.35)
   const runner = kind === 'runner'
   const heavy = kind === 'brute' || kind === 'boss'
   const width = runner ? .61 : heavy ? 1.12 : .91
@@ -498,8 +508,8 @@ export function createStage(canvas) {
   // Budget against bosses with both statuses, twelve upgraded warriors, forty-eight mines
   // and a saturated effect queue (up to eight lightning primitives per shot).
   // Reuse these pools throughout the campaign.
-  const moving = batch(scene, { box: maxEnemies * 18 + 4400, horn: maxEnemies * 10 + 350, ring: 64,
-    rock: maxEnemies * 6 + 520, crown: maxEnemies + 24, disk: 600 }, true)
+  const moving = batch(scene, { box: maxEnemies * 18 + 6150, horn: maxEnemies * 10 + 630, ring: 80,
+    rock: maxEnemies * 6 + 700, crown: maxEnemies + 62, disk: 690 }, true)
   const { put, origin } = moving
   let scale, centerX, centerY, baseScale, midline
   let zoom = 1
@@ -542,13 +552,52 @@ export function createStage(canvas) {
   const particles = []
   const pulses = []
   const leaps = new Map()
+  const transfers = []
+  const repels = new Map()
+  const deadRepels = []
+  const spinWaves = []
+  let visualTime = 0
+  let nextLanding = 0
+  let effectSeed = 14392
   let activeMines = new Set()
   function pulse(pos, unit, size, merge, height = .47) {
     if (pulses.length >= 16) pulses.shift()
     pulses.push({ x: pos.x, z: pos.z, color: classes[unit.type].color, size, merge, height, age: 0, ttl: merge ? .52 : .28 })
   }
+  function leap(unit) {
+    if (leaps.size >= 32) leaps.delete(leaps.keys().next().value)
+    leaps.set(unit, .52)
+  }
   function impact(event, pos, unit, target) {
     if (event === 'hit') return
+    if (event === 'spin') {
+      if (spinWaves.length >= 4) spinWaves.shift()
+      spinWaves.push({ age: 0 })
+      return
+    }
+    if (event === 'repel') {
+      if (repels.size >= maxEnemies) repels.delete(repels.keys().next().value)
+      repels.set(unit, { x: pos.x, z: pos.z, age: 0 })
+      return
+    }
+    if (event === 'kill' && repels.has(pos)) {
+      const flight = repels.get(pos)
+      repels.delete(pos)
+      if (deadRepels.length < 12) {
+        deadRepels.push({ unit: { ...pos, hit: 0 }, flight: { ...flight, dead: true } })
+        return
+      }
+    }
+    if (event === 'board' || event === 'link') {
+      const source = event === 'board' ? queuePosition(0) : pos
+      const destination = event === 'board' ? pos : target
+      const duration = event === 'board' ? .31 : .39
+      nextLanding = Math.max(visualTime + duration, Math.min(nextLanding + .12, visualTime + 1.04))
+      if (transfers.length >= 16) transfers.shift()
+      transfers.push({ event, source: { x: source.x, z: source.z }, destination: { x: destination.x, z: destination.z },
+        unit, issued: visualTime, start: nextLanding - duration, end: nextLanding })
+      return
+    }
     if (event === 'shot') {
       if (unit.type === 1) {
         pulse(pos, unit, reach(unit), false)
@@ -561,20 +610,115 @@ export function createStage(canvas) {
       return
     }
     if (event === 'merge') {
-      leaps.set(unit, .52)
+      const arrival = transfers.at(-1)
+      if (arrival && arrival.issued === visualTime && !arrival.merge &&
+          Math.hypot(pos.x - arrival.destination.x, pos.z - arrival.destination.z) < .1) {
+        arrival.merge = unit
+        return
+      }
+      leap(unit)
       pulse(pos, unit, reach(unit), true)
     }
-    const count = event === 'merge' ? 32 : event === 'kill' ? 3 : 5
+    debris(event, pos, unit)
+  }
+  function debris(event, pos, unit) {
+    const count = event === 'merge' ? 12 : event === 'kill' ? 3 : 5
     for (let i = 0; i < count; i++) {
       let color = 0xffed36
       if (event === 'kill') color = [pos.color, 0xffbd3d, 0x751533][i]
       if (event === 'hurt') color = 0xf64e39
       if (event === 'merge' && i % 3) color = classes[unit.type].color
       const speed = event === 'merge' ? 13 : 7
-      particles.push({ event, pos: { x: pos.x, z: pos.z }, color, age: 0, ttl: .35 + Math.random() * .22,
-        vx: (Math.random() - .5) * speed, vz: (Math.random() - .5) * speed, vy: 3 + Math.random() * 5 })
+      particles.push({ event, pos: { x: pos.x, z: pos.z }, color, age: 0, ttl: .35 + effectRandom() * .22,
+        vx: (effectRandom() - .5) * speed, vz: (effectRandom() - .5) * speed, vy: 3 + effectRandom() * 5 })
     }
     if (particles.length > 420) particles.splice(0, particles.length - 420)
+  }
+  function effectRandom() {
+    // Delayed visual effects never consume gameplay's random stream.
+    effectSeed = Math.imul(effectSeed, 1664525) + 1013904223 >>> 0
+    return effectSeed / 4294967296
+  }
+  function queuePosition(i) {
+    return { x: i * 1.43 + (i ? .12 : 0), z: radius + 1.20 + i * .36, angle: Math.PI / 2 }
+  }
+  function drawDock(game, time) {
+    origin()
+    const active = Boolean(game.queue?.length || transfers.length)
+    // The ramp begins beyond the outer track edge and bridges the two fixed supports.
+    put(0x515e55, 0, .08, radius + 1.30, 2.04, .16, .64)
+    put(0x848f80, 0, .19, radius + 1.30, 1.70, .09, .55)
+    for (const z of [-.20, .03, .24]) put(0x626e64, 0, .245, radius + 1.30 + z, 1.60, .025, .04)
+    for (const side of [-1, 1]) {
+      beam(0x624b32, side * .47, radius + 1.53, 0, radius + 1.16, .263, .17)
+      beam(0xffc465, side * .47, radius + 1.53, 0, radius + 1.16, .30, .11)
+    }
+    for (const side of [-1, 1]) {
+      const x = side * 1.01
+      put(0x46534d, x, .19, radius + .98, .46, .38, 1.28)
+      put(0x88928a, x, .45, radius + .88, .33, .24, 1.16)
+      put(0x505c56, x, .31, radius + 1.49, .63, .35, .29, side * .25)
+      put(0x3e4945, x, .76, radius + .76, .46, .49, .51)
+      put(active ? 0xffd686 : 0xe9a954, x, 1.00, radius + .76, .39, .13, .39)
+      put(active ? 0xffe6a8 : 0xd5a45e, x, .78, radius + 1.03, .31, .23, .06)
+      put(0xc49354, x, .61, radius + 1.27, .29, .10, .41, 0, 0, -side * .42)
+      if (active && Math.sin(time * 8 + side * .8) > 0) put(0xffe1a1, x, .67, radius + 1.27, .26, .07, .35, 0, 0, -side * .42)
+    }
+    for (let i = 0; i < Math.min(3, game.queue?.length || 0); i++) {
+      const type = game.queue[i]
+      if (!classes[type]) continue
+      const pos = queuePosition(i)
+      warrior(moving, { type, level: 1, aim: Math.PI + .35 }, pos, time, 0, .56, i === 0 ? .27 : .09)
+    }
+  }
+  function drawTransfers(game, time) {
+    const hidden = new Set()
+    const pending = new Map()
+    for (let i = 0; i < transfers.length;) {
+      const flight = transfers[i]
+      const { unit, merge, event, source, destination, start, end } = flight
+      const t = (visualTime - start) / (end - start)
+      if (t >= 1) {
+        if (merge) {
+          leap(merge)
+          pulse(destination, merge, reach(merge), true)
+          debris('merge', destination, merge)
+        } else {
+          pulse(destination, unit, .85, false)
+          debris('board', destination, unit)
+        }
+        transfers.splice(i, 1)
+        continue
+      }
+      if (merge && game.slots.includes(merge)) {
+        const earlier = transfers.find(other => other.merge && other.merge.type === merge.type && other.issued === flight.issued)
+        pending.set(merge, Math.max(1, (earlier?.merge.level || merge.level) - 1))
+      }
+      const slot = game.slots.indexOf(unit)
+      const direct = event === 'board' && !merge && slot >= 0
+      if (direct) hidden.add(unit)
+      if (t >= 0) {
+        const boarding = direct && t >= .62
+        const progress = direct ? Math.min(1, t / .62) : t
+        const p = 1 - (1 - progress) ** 2
+        const pos = { x: source.x + (destination.x - source.x) * p, z: source.z + (destination.z - source.z) * p, angle: Math.PI / 2 }
+        let yaw = Math.atan2(destination.x - source.x, destination.z - source.z)
+        if (boarding) {
+          const dest = slotPosition(game, slot)
+          const delta = Math.atan2(Math.sin(dest.angle - Math.PI / 2), Math.cos(dest.angle - Math.PI / 2))
+          const a = Math.PI / 2 + delta * ((t - .62) / .38)
+          pos.x = radius * Math.cos(a)
+          pos.z = radius * Math.sin(a)
+          pos.angle = a
+          yaw = unit.aim ?? .14
+        }
+        const lift = Math.sin(Math.PI * progress) * (event === 'board' ? 1.12 : 1.8)
+        const size = event === 'board' ? .56 + t * .44 : .90
+        warrior(moving, { ...unit, aim: yaw, kick: 0 }, pos, time, lift, size, event === 'board' ? .27 + t * .12 : .39)
+      }
+      i++
+    }
+    return { hidden, pending }
   }
   function beam(color, ax, az, bx, bz, height, width) {
     put(color, (ax + bx) / 2, height, (az + bz) / 2, width, width,
@@ -628,6 +772,45 @@ export function createStage(canvas) {
         .26, .26, .26, time * 3, 0, a, 'rock')
     }
   }
+  function beltMotion(game, speed) {
+    const direction = Math.sign(speed) || game.direction || 1
+    const effort = Math.min(1, Math.abs(speed) / 7)
+    for (let i = 0; i < 24; i++) {
+      const a = game.angle + (i + .5) * TAU / 24
+      const outer = radius + .74
+      origin(outer * Math.cos(a), .35, outer * Math.sin(a), -a)
+      put(0x89968a, 0, 0, 0, .13, .025, .24 + effort * .14)
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = game.angle + (i + .5) * TAU / 12
+      origin(radius * Math.cos(a), .34, radius * Math.sin(a), Math.PI / 2 - a)
+      for (const sign of [-1, 1]) {
+        put(game.spinning ? 0xbecab8 : 0x929e8f, 0, .018, sign * .19, .075 + effort * .025, .035, .44,
+          0, 0, sign * direction * .48)
+      }
+      if (effort > .3) {
+        const r = radius + 1.06, tail = a - direction * (.09 + effort * .22)
+        origin()
+        beam(game.spinning ? 0xe7dcb6 : 0xa2b4a1, r * Math.cos(a), r * Math.sin(a),
+          r * Math.cos(tail), r * Math.sin(tail), .47, .075 + effort * .07)
+      }
+    }
+  }
+  function drawSpinWaves(dt) {
+    origin()
+    for (let i = spinWaves.length - 1; i >= 0; i--) {
+      const wave = spinWaves[i]
+      wave.age += dt
+      const t = wave.age / .44
+      if (t >= 1) {
+        spinWaves.splice(i, 1)
+        continue
+      }
+      const r = radius + .95 + 3.2 * (1 - (1 - t) ** 2)
+      put(0xe4ddbb, 0, .48, 0, r, r, 1, 0, -Math.PI / 2, 0, 'ring')
+      put(0xffe6a3, 0, .52, 0, r - .24, r - .24, 1, 0, -Math.PI / 2, 0, 'ring')
+    }
+  }
   function draw(game, time, dt, drag, offer, selectedUnit) {
     setBase(Math.max(0, Math.min(themes.length - 1, (game.base || 1) - 1)))
     const targetZoom = game.phase === 'prep' ? 1 : .82
@@ -636,43 +819,31 @@ export function createStage(canvas) {
       frame()
     }
     moving.clear()
+    visualTime += dt
     for (const [unit, remaining] of leaps) {
       if (remaining <= dt) leaps.delete(unit)
       else leaps.set(unit, remaining - dt)
     }
-    const active = drag?.from >= 0 ? game.slots[drag.from] : null
+    const speed = Number.isFinite(game.spinSpeed) ? game.spinSpeed : (game.direction || 1) * .46
+    const { hidden, pending } = drawTransfers(game, time)
+    drawDock(game, time)
+    beltMotion(game, speed)
     game.slots.forEach((unit, i) => {
       const pos = slotPosition(game, i)
-      const yaw = Math.PI / 2 - pos.angle
-      origin(pos.x, 0, pos.z, yaw)
-      const canMerge = active !== unit && match(active || offer, unit)
-      const open = !unit && offer
-      const over = i === drag?.to && (drag.from >= 0 || Boolean(open || canMerge))
       const selected = unit && unit === selectedUnit
-      // Mark interaction targets at their corners so the floor beneath the warrior stays neutral.
-      if (over || canMerge || selected) {
-        const cue = canMerge ? (over ? 0xe6ff80 : 0xaaff66) : over ? 0xffdb55 : 0xffed90
-        const length = over ? .56 : .29
-        const width = over ? .16 : .10
-        const halfX = over ? 1.19 : .88
-        const halfZ = over ? 1.02 : .68
-        if (over) origin(pos.x, 0, pos.z)
+      if (selected) {
+        origin(pos.x, 0, pos.z, Math.PI / 2 - pos.angle)
         for (const x of [-1, 1]) {
           for (const z of [-1, 1]) {
-            put(cue, x * (halfX - length / 2), .37, z * halfZ, length, .045, width)
-            put(cue, x * (halfX - width / 2), .37, z * (halfZ - length / 2), width, .045, length)
+            put(0xffed90, x * .735, .37, z * .68, .29, .045, .10)
+            put(0xffed90, x * .83, .37, z * .535, .10, .045, .29)
           }
         }
       }
-      if (!unit) {
-        const size = open ? .82 + Math.sin(time * 5) * .12 : .52
-        const plus = over ? 0xffed90 : open ? 0xcafff3 : 0x8e9b90
-        const width = open || over ? .16 : .10
-        put(plus, 0, .35, 0, size, .028, width)
-        put(plus, 0, .35, 0, width, .028, size)
-      } else {
+      if (unit && !hidden.has(unit)) {
         const jump = Math.sin(Math.PI * (leaps.get(unit) || 0) / .52) * .81
-        warrior(moving, unit, pos, time, drag?.from === i ? .45 : jump)
+        const model = pending.has(unit) ? { ...unit, level: pending.get(unit) } : unit
+        warrior(moving, model, pos, time, jump, 1, .39, speed)
         const armorHeight = 1.48 + unit.level * .055 + jump
         if (unit.commanderBuff > 0) {
           origin(pos.x, armorHeight, pos.z, time * .5)
@@ -703,14 +874,24 @@ export function createStage(canvas) {
           }
         }
       }
-      const a = pos.angle + Math.PI / 12
-      origin(radius * Math.cos(a), .32, radius * Math.sin(a), Math.PI / 2 - a)
-      for (const sign of [-1, 1]) {
-        put(0x929e8f, 0, .035, sign * .19, .075, .035, .44, 0, 0, sign * game.direction * .48)
-      }
     })
     if (game.overdrive > 0) overdriveFort(time)
-    for (const foe of game.enemies) monster(moving, foe, time)
+    drawSpinWaves(dt)
+    for (const [foe, flight] of repels) {
+      flight.age += dt
+      if (flight.age >= .36) repels.delete(foe)
+    }
+    for (const foe of game.enemies) monster(moving, foe, time, repels.get(foe))
+    for (let i = deadRepels.length - 1; i >= 0; i--) {
+      const { unit, flight } = deadRepels[i]
+      flight.age += dt
+      if (flight.age >= .36) {
+        debris('kill', unit)
+        deadRepels.splice(i, 1)
+      } else {
+        monster(moving, unit, time, flight)
+      }
+    }
     const mines = new Set(game.mines || [])
     for (const mine of mines) mineModel(mine, time)
     if (game.phase === 'battle' && mines.size < 48) {
@@ -800,6 +981,10 @@ export function createStage(canvas) {
   }
   function reset() {
     particles.length = pulses.length = 0
+    transfers.length = spinWaves.length = deadRepels.length = 0
+    repels.clear()
+    visualTime = nextLanding = 0
+    effectSeed = 14392
     leaps.clear()
     activeMines.clear()
   }

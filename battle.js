@@ -4,6 +4,7 @@ export { maxEnemies }
 export const TAU = Math.PI * 2
 export const radius = 4.65
 export const price = 20
+export const queueLimit = 3
 export const maxLevel = 7
 export const totalWaves = 5
 export const classes = [
@@ -28,6 +29,12 @@ const coneHalfAngle = Math.PI / 7
 const overdriveDuration = 8
 const overdriveDamage = .25
 const overdriveSpeed = .45
+const station = { x: 0, z: radius, angle: Math.PI / 2 }
+const maxSpinSpeed = 7
+const extremeSpeed = 3.5
+const normalSpeed = game => game.phase === 'prep' ? .85 : .46
+const clampSpeed = speed => Math.max(-maxSpinSpeed, Math.min(maxSpinSpeed, speed))
+const wrap = angle => ((angle % TAU) + TAU) % TAU
 const noEffects = () => {}
 const levelBand = level => Math.floor((level - 1) / 2)
 const shown = n => String(Math.round(n * 100) / 100)
@@ -175,17 +182,19 @@ export function newGame({ base = 1, loadout = [0, 2, 1], bonusCoins = 0, damageB
   return {
     base, phase: 'prep', wave: 0, hp: maxHP, maxHP, coins: 60 + bonusCoins, kills: 0,
     slots: Array(12).fill(null), offers: [...deck], loadout: deck, enemies: [], mines: [], angle: 0,
-    direction: 1, spawned: 0, cooldown: 0, damageBonus, style: 0, overdrive: 0, overdrives: 0,
+    direction: 1, queue: [], spinSpeed: .85, draggingBelt: false, spinning: false, spinArmed: true,
+    spawned: 0, cooldown: 0, damageBonus, style: 0, overdrive: 0, overdrives: 0,
     merges: 0, peakLevel: 0, damageTaken: 0, inactivity: 0, combo: 0, comboTime: 0
   }
 }
 export function startWave(game) {
-  if (game.phase !== 'prep' || !game.slots.some(unit => unit && unit.type !== 7)) return
+  if (game.phase !== 'prep' || (!game.slots.some(unit => unit && unit.type !== 7) && !game.queue.some(type => type !== 7))) return
   game.wave++
   game.spawned = 0
   game.cooldown = 0
   game.inactivity = 0
   game.phase = 'battle'
+  if (!game.draggingBelt && Math.abs(game.spinSpeed) <= .85) game.spinSpeed = game.direction * normalSpeed(game)
   for (const unit of game.slots) {
     if (!unit) continue
     unit.reload = .1
@@ -214,13 +223,12 @@ function combatStyleGain(game, amount) {
   const scale = game.base === 1 ? 1 : 1 - Math.min(.45, .05 * (game.base - 1) + .035 * (game.wave - 1))
   addStyle(game, amount * scale)
 }
-function mergeAt(game, target, effects) {
+function mergeAt(game, target, effects, pos = slotPosition(game, target)) {
   const unit = hero(game, game.slots[target].type, game.slots[target].level + 1)
   game.slots[target] = unit
   game.merges++
   game.peakLevel = Math.max(game.peakLevel, unit.level)
   updateBonuses(game)
-  const pos = slotPosition(game, target)
   if (game.phase === 'battle') addStyle(game, 12 + unit.level * 2)
   for (let i = 0, count = game.enemies.length; i < count; i++) {
     const foe = game.enemies[i]
@@ -230,6 +238,115 @@ function mergeAt(game, target, effects) {
   }
   game.enemies = game.enemies.filter(foe => foe.hp > 0)
   effects('merge', pos, unit)
+}
+
+function canEventuallyBoard(game, type) {
+  if (game.slots.some(unit => !unit || match(unit, { type, level: 1 }))) return true
+  return game.slots.some((unit, index) => game.slots.some((other, otherIndex) => index !== otherIndex && match(unit, other)))
+}
+function refundImpossibleHeads(game) {
+  while (game.queue.length && !canEventuallyBoard(game, game.queue[0])) {
+    game.queue.shift()
+    game.coins += price
+  }
+}
+export function canQueue(game, cardIndex) {
+  if (game.phase === 'won' || game.phase === 'lost' || game.coins < price || game.queue.length >= queueLimit) return false
+  if (!Number.isInteger(cardIndex) || !(cardIndex in game.offers)) return false
+  const type = game.offers[cardIndex]
+  if (type === 7 && !game.slots.some(unit => unit && unit.type !== 7) && !game.queue.some(queued => queued !== 7)) return false
+  return game.queue.length > 0 || canEventuallyBoard(game, type)
+}
+export function enqueue(game, cardIndex) {
+  if (!canQueue(game, cardIndex)) return false
+  game.coins -= price
+  game.queue.push(game.offers[cardIndex])
+  game.offers[cardIndex] = game.loadout[Math.floor(Math.random() * game.loadout.length)]
+  return true
+}
+function boardAndMerge(game, index, effects) {
+  refundImpossibleHeads(game)
+  const type = game.queue[0]
+  const unit = game.slots[index]
+  if (type !== undefined && (!unit || match(unit, { type, level: 1 }))) {
+    game.queue.shift()
+    const arriving = hero(game, type)
+    effects('board', station, arriving)
+    if (unit) mergeAt(game, index, effects, station)
+    else {
+      game.slots[index] = arriving
+      game.peakLevel = Math.max(game.peakLevel, 1)
+      updateBonuses(game)
+    }
+  }
+  while (game.slots[index]) {
+    const donor = game.slots.findIndex((other, otherIndex) => otherIndex !== index && match(game.slots[index], other))
+    if (donor < 0) break
+    effects('link', slotPosition(game, donor), game.slots[donor], station)
+    game.slots[donor] = null
+    mergeAt(game, index, effects, station)
+  }
+  refundImpossibleHeads(game)
+}
+function rotateBelt(game, delta, effects) {
+  if (!delta || !Number.isFinite(delta)) return
+  const initial = game.angle
+  const spacing = TAU / game.slots.length
+  const finish = initial + delta
+  const direction = Math.sign(delta)
+  const quotient = (initial - station.angle) / spacing
+  let step = direction > 0 ? Math.floor(quotient + 1e-9) + 1 : Math.ceil(quotient - 1e-9) - 1
+  while (direction * (station.angle + step * spacing - finish) <= 1e-9) {
+    game.angle = wrap(station.angle + step * spacing)
+    const index = ((-step % game.slots.length) + game.slots.length) % game.slots.length
+    boardAndMerge(game, index, effects)
+    step += direction
+  }
+  game.angle = wrap(finish)
+}
+
+function repelNearby(game, effects) {
+  for (let i = 0, count = game.enemies.length; i < count; i++) {
+    const foe = game.enemies[i]
+    if (foe.hp <= 0 || foe.repelled || Math.abs(foe.dist - radius) > 1.65) continue
+    foe.repelled = true
+    const previous = { x: foe.x, z: foe.z }
+    pushBack(foe, 2.25)
+    effects('repel', previous, foe)
+    hit(game, foe, 22 + game.base * 2, -1, effects)
+  }
+  game.enemies = game.enemies.filter(foe => foe.hp > 0)
+}
+function updateSpin(game, effects) {
+  const speed = Math.abs(game.spinSpeed)
+  game.spinning = speed >= extremeSpeed
+  if (!game.draggingBelt && speed <= normalSpeed(game) + .35) game.spinArmed = true
+  if (!game.spinning || !game.spinArmed) return
+  game.spinArmed = false
+  if (game.phase === 'battle') {
+    effects('spin', { x: 0, z: 0 })
+    repelNearby(game, effects)
+  }
+}
+export function dragBelt(game, deltaRadians, signedRadiansPerSec, effects = noEffects) {
+  if (game.phase !== 'prep' && game.phase !== 'battle') return
+  game.draggingBelt = true
+  game.spinSpeed = Number.isFinite(signedRadiansPerSec) ? clampSpeed(signedRadiansPerSec) : 0
+  game.direction = Math.sign(game.spinSpeed || deltaRadians) || game.direction
+  updateSpin(game, effects)
+  rotateBelt(game, deltaRadians, effects)
+}
+export function releaseBelt(game, signedRadiansPerSec, effects = noEffects) {
+  if (game.phase !== 'prep' && game.phase !== 'battle') return
+  game.draggingBelt = false
+  const speed = Number.isFinite(signedRadiansPerSec) ? clampSpeed(signedRadiansPerSec) : 0
+  game.direction = Math.sign(speed) || game.direction
+  game.spinSpeed = game.direction * Math.max(Math.abs(speed), normalSpeed(game))
+  updateSpin(game, effects)
+}
+export function reverseBelt(game) {
+  game.direction *= -1
+  game.spinSpeed *= -1
 }
 export function move(game, from, to, effects = noEffects) {
   const { slots } = game
@@ -558,8 +675,17 @@ function fire(game, unit, pos, target, effects) {
   else if (unit.type === 6) deployMine(game, unit, pos, target, damage, critical, effects)
 }
 export function tick(game, dt, effects = noEffects) {
-  if (game.wave === 0 || game.phase === 'won' || game.phase === 'lost') return
-  game.angle = (game.angle + game.direction * dt * (game.phase === 'prep' ? .19 : .46)) % TAU
+  if (game.phase === 'won' || game.phase === 'lost') return
+  refundImpossibleHeads(game)
+  if (!game.draggingBelt) {
+    const normal = normalSpeed(game)
+    const previous = Math.abs(game.spinSpeed)
+    const next = Math.max(normal, previous - (maxSpinSpeed - normal) * dt / 2)
+    const traveled = Math.max(normal, (previous + next) / 2) * game.direction * dt
+    game.spinSpeed = next * game.direction
+    rotateBelt(game, traveled, effects)
+  }
+  updateSpin(game, effects)
   if (game.phase === 'prep') return
   if (game.overdrive > 0) {
     game.overdrive = Math.max(0, game.overdrive - dt)
@@ -570,15 +696,21 @@ export function tick(game, dt, effects = noEffects) {
   if (game.inactivity > 3.5) game.style = Math.max(0, game.style - dt * 5)
   updateStatus(game, dt, effects)
   advanceWave(game, dt, effects)
-  if (game.phase !== 'battle') return
+  if (game.phase !== 'battle') {
+    game.coins += game.queue.length * price
+    game.queue.length = 0
+    return
+  }
   updateMines(game, dt, effects)
+  const attackDt = dt * Math.max(0, Math.min(1, (extremeSpeed - Math.abs(game.spinSpeed)) / (extremeSpeed - normalSpeed(game))))
   game.slots.forEach((unit, i) => {
     if (!unit || unit.type === 7) return
-    unit.reload -= dt
     unit.kick = Math.max(0, unit.kick - dt * 5)
+    if (!attackDt) return
+    unit.reload -= attackDt
     const pos = slotPosition(game, i)
     if (unit.type === 0) {
-      updateShooter(game, unit, pos, dt, effects)
+      updateShooter(game, unit, pos, attackDt, effects)
       return
     }
     if (unit.reload > 0) return
@@ -590,6 +722,10 @@ export function tick(game, dt, effects = noEffects) {
   const wave = bases[game.base - 1].waves[game.wave - 1]
   if (game.spawned >= wave.count && !game.enemies.length) {
     game.phase = game.wave === totalWaves ? 'won' : 'prep'
+    if (game.phase === 'won') {
+      game.coins += game.queue.length * price
+      game.queue.length = 0
+    }
     if (game.base === 1 && game.wave === 1) {
       game.loadout.push(2)
       game.offers.push(2)

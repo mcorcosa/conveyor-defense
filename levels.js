@@ -1,5 +1,5 @@
 // Waves are packets rather than a steady stream: players have time to exploit
-// each formation and reposition or merge before the next front arrives.
+// each formation and queue recruits before the next front arrives.
 const g = 'grunt', r = 'runner', b = 'brute', s = 'shield', p = 'splitter', h = 'healer'
 
 function wave(preview, count, hp, speed, gap, pack, fronts, roster, reward, options = {}) {
@@ -8,7 +8,7 @@ function wave(preview, count, hp, speed, gap, pack, fronts, roster, reward, opti
 
 export const bases = [
   {
-    name: 'Sprout Outpost', theme: 'meadow', tip: 'Place your first Shooter. Merge matching warriors, then add Ice to tame the bigger swarms.',
+    name: 'Sprout Outpost', theme: 'meadow', tip: 'Recruit a Shooter and wait for it to board. Matching warriors merge at the front station; add Ice after wave one.',
     waves: [
       wave('First training squad', 12, 18, .38, 2.8, 3, 1, [g], 6, { formation: 'fixed' }),
       wave('Swift scouts and grunts', 24, 23, .48, 2.6, 4, 1, [g, g, g, r], 6),
@@ -159,7 +159,7 @@ export function onDefeat(game, foe) {
       ...foe, kind: g, x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, angle, dist,
       hp: total, total, size: .43, speed: foe.speed * 1.25, damage: 1, reward: 2,
       armor: 0, slow: 0, slowFactor: .4, freeze: 0, poison: 0, hit: 0, age: 0, attack: .65,
-      chill: 0, poisonTick: 0, poisonDps: 0, lastType: undefined
+      chill: 0, poisonTick: 0, poisonDps: 0, lastType: undefined, repelled: false
     })
   }
 }
